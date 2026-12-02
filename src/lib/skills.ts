@@ -105,8 +105,8 @@ STEP 2 — APPLY ALL 6 CINEMATIC & VIRAL ALGORITHM SKILLS:
 1. IG & YT HOOK (0.0s - 1.8s): Open Scene 1 with a gripping, dramatic pattern-interrupt statement or shocking Indian stat that stops the thumb immediately.
 2. RETENTION & DM SHARES (MOSSERI SIGNALS): Frame why ordinary Indians should care right now (money, career, tech, policy, cricket, pride) and end with a DM-share trigger ("Send this to...").
 3. SEAMLESS LOOP: Write "loopLine" as the final spoken line so it flows grammatically straight back into the very first word of "voice.fullScript".
-4. SCENE PACING (5 to 7 scenes, 2.2s - 5.5s each): Mix 80% programmatic visual scenes ("hook_card", "stat_chart", "news_cutout") with 1-2 hero AI visuals ("imagen_kenburns" or "flow_video").
-5. HYPERREALISTIC CINEMA PROMPTS: Whenever a scene is "imagen_kenburns" or "flow_video", craft ultra-cinematic prompts incorporating: "${settings.cinematic.realismDirective}", dramatic contrast (${settings.cinematic.dramaContrast}%), LUT mood (${settings.cinematic.lutPreset}), vertical 9:16 framing, no embedded text.
+4. SCENE PACING (5 to 7 scenes, 2.2s - 5.5s each): Include 3 to 4 "imagen_kenburns" scenes (each with a unique hyperrealistic "imagenPrompt" for Nano Banana / Flow stills) mixed with dramatic "hook_card", "stat_chart", and "news_cutout" scenes. Also include "flowPrompt" on Scene 1 in case the creator drops a Flow video clip.
+5. HYPERREALISTIC CINEMA PROMPTS: Craft ultra-cinematic prompts incorporating: "${settings.cinematic.realismDirective}", dramatic contrast (${settings.cinematic.dramaContrast}%), LUT mood (${settings.cinematic.lutPreset}), vertical 9:16 framing, no embedded text.
 6. DRAMATIC FOLEY: Assign an appropriate "sfxCue" ("boom", "whoosh", "riser", "pop", "shutter", "heartbeat") and "cameraMove" ("dolly_in", "dolly_out", "pan_left", "pan_right", "whip_zoom") to each scene.
 
 LANGUAGE & VOICE INSTRUCTION:

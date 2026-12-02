@@ -7,7 +7,12 @@ import {
   isRetiredOrUnsupportedModel,
   normalizeModelId,
 } from "@/lib/geminiModels";
-import { getAdminSettings } from "@/lib/r2";
+import {
+  getAdminSettings,
+  getJsonFromR2,
+  isR2Configured,
+  putJsonToR2,
+} from "@/lib/r2";
 import {
   INDIAN_STATES,
   REEL_CATEGORIES,
@@ -140,7 +145,28 @@ export async function GET(req: Request) {
   const timeId = searchParams.get("timeWindow") || "24h";
   const angle = searchParams.get("angle") || "all";
   const keyword = (searchParams.get("q") || "").trim();
-  const useAiRank = searchParams.get("aiRank") !== "0";
+  const useAiRank = searchParams.get("aiRank") === "1"; // Opt-in only to preserve Gemini credits
+  const forceRefresh = searchParams.get("refresh") === "1";
+
+  const cacheKeyRaw = `${stateId}_${categoriesParam}_${langParam}_${timeId}_${angle}_${keyword}_${useAiRank ? "ai" : "rss"}`;
+  const cacheHash = cacheKeyRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96);
+  const r2CacheKey = `cache/trends_${cacheHash}.json`;
+
+  if (!forceRefresh && isR2Configured()) {
+    const cached = await getJsonFromR2<{
+      cachedAt: string;
+      payload: Record<string, unknown>;
+    }>(r2CacheKey);
+    if (
+      cached?.cachedAt &&
+      Date.now() - new Date(cached.cachedAt).getTime() < 30 * 60 * 1000
+    ) {
+      return NextResponse.json(
+        { ...cached.payload, fromCache: true, cachedAt: cached.cachedAt },
+        { headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+  }
 
   const stateObj =
     INDIAN_STATES.find((s) => s.id === stateId) || INDIAN_STATES[0];
@@ -287,19 +313,29 @@ Return strictly JSON:
 
   stories.sort((a, b) => b.viralityScore - a.viralityScore);
 
-  return NextResponse.json(
-    {
-      zeroExtraAccountMode: true,
-      filters: {
-        state: stateObj,
-        categories: activeCats.map((c) => c.id),
-        lang: langParam,
-        timeWindow: timeId,
-        angle,
-      },
-      stories,
-      igYtDemand,
+  const responsePayload = {
+    zeroExtraAccountMode: true,
+    fromCache: false,
+    cachedAt: new Date().toISOString(),
+    filters: {
+      state: stateObj,
+      categories: activeCats.map((c) => c.id),
+      lang: langParam,
+      timeWindow: timeId,
+      angle,
     },
-    { headers: { "Cache-Control": "private, no-store" } }
-  );
+    stories,
+    igYtDemand,
+  };
+
+  if (isR2Configured() && stories.length > 0) {
+    await putJsonToR2(r2CacheKey, {
+      cachedAt: responsePayload.cachedAt,
+      payload: responsePayload,
+    }).catch(() => {});
+  }
+
+  return NextResponse.json(responsePayload, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

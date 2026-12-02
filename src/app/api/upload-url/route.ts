@@ -18,12 +18,14 @@ export async function POST(req: Request) {
       jobId: string;
       filename: string;
       contentType: string;
-      kind: "flow_clip" | "custom_bgm";
+      kind: "flow_clip" | "flow_image" | "custom_bgm";
     };
     const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
     const key =
       kind === "custom_bgm"
         ? `jobs/${jobId}/audio_${safeName}`
+        : kind === "flow_image"
+        ? `jobs/${jobId}/imagen_${safeName}`
         : `jobs/${jobId}/flow_${safeName}`;
     const uploadUrl = await createPresignedPutUrl(
       key,

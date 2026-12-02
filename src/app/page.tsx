@@ -35,6 +35,18 @@ import {
 } from "@/lib/indiaCatalog";
 import { ReelManifest } from "@/lib/timelineSchema";
 
+const WORKSPACE_STORAGE_KEY = "reel_studio_workspace_v1";
+
+interface SavedJobSummary {
+  jobId: string;
+  topicTitle: string;
+  createdAt: string;
+  voiceProfile: string;
+  videoEngine: string;
+  sceneCount: number;
+  imageCount: number;
+}
+
 interface FilteredStory {
   id: string;
   title: string;
@@ -86,10 +98,11 @@ export default function StudioPage() {
   const [timeWindow, setTimeWindow] = useState<"6h" | "24h" | "7d">("24h");
   const [viralAngle, setViralAngle] = useState("all");
   const [keyword, setKeyword] = useState("");
-  const [useAiRank, setUseAiRank] = useState(true);
+  const [useAiRank, setUseAiRank] = useState(false);
 
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [loadingTrends, setLoadingTrends] = useState(false);
+  const [savedJobs, setSavedJobs] = useState<SavedJobSummary[]>([]);
 
   // Studio / Audio / Render State
   const [topic, setTopic] = useState("");
@@ -116,7 +129,7 @@ export default function StudioPage() {
   } | null>(null);
 
   const loadTrends = useCallback(
-    async (overrideModel?: string) => {
+    async (overrideModel?: string, forceRefresh = false) => {
       setLoadingTrends(true);
       setErrorMsg("");
       try {
@@ -129,6 +142,7 @@ export default function StudioPage() {
           q: keyword,
           aiRank: useAiRank ? "1" : "0",
           textModel: overrideModel || selectedTextModel,
+          refresh: forceRefresh ? "1" : "0",
         });
         const res = await fetch(`/api/trends?${params.toString()}`);
         if (res.status === 401) {
@@ -149,11 +163,115 @@ export default function StudioPage() {
     [selectedState, selectedCats, feedLang, timeWindow, viralAngle, keyword, useAiRank, selectedTextModel]
   );
 
+  // Persist workspace locally so page refreshes burn 0 Gemini tokens
+  useEffect(() => {
+    if (!authed) return;
+    try {
+      localStorage.setItem(
+        WORKSPACE_STORAGE_KEY,
+        JSON.stringify({
+          topic,
+          selectedHookNote,
+          manifest,
+          trends,
+          renderStatus,
+          selectedState,
+          selectedCats,
+          feedLang,
+          timeWindow,
+          viralAngle,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [
+    authed,
+    topic,
+    selectedHookNote,
+    manifest,
+    trends,
+    renderStatus,
+    selectedState,
+    selectedCats,
+    feedLang,
+    timeWindow,
+    viralAngle,
+  ]);
+
+  async function saveManifestDraftToR2(nextManifest: ReelManifest) {
+    try {
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(nextManifest),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.jobs) setSavedJobs(d.jobs);
+      }
+    } catch {
+      // Non-blocking R2 draft save
+    }
+  }
+
+  async function loadSavedJobFromR2(jobId: string) {
+    if (!jobId) return;
+    setBusyMsg(`Restoring saved draft ${jobId} from R2 (0 tokens)...`);
+    try {
+      const [jobRes, statusRes] = await Promise.all([
+        fetch(`/api/jobs?jobId=${encodeURIComponent(jobId)}`),
+        fetch(`/api/status/${encodeURIComponent(jobId)}`),
+      ]);
+      if (jobRes.ok) {
+        const d = await jobRes.json();
+        if (d.manifest) {
+          setManifest(d.manifest);
+          setTopic(d.manifest.topicTitle || "");
+        }
+      }
+      if (statusRes.ok) {
+        const st = await statusRes.json();
+        if (st.videoReady || st.stage !== "queued") {
+          setRenderStatus(st);
+        } else {
+          setRenderStatus(null);
+        }
+      }
+    } finally {
+      setBusyMsg("");
+    }
+  }
+
   async function bootstrapAuthedSession() {
+    let restoredTrends = false;
+    try {
+      const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved.topic) setTopic(saved.topic);
+        if (saved.selectedHookNote) setSelectedHookNote(saved.selectedHookNote);
+        if (saved.manifest) setManifest(saved.manifest);
+        if (saved.renderStatus) setRenderStatus(saved.renderStatus);
+        if (saved.selectedState) setSelectedState(saved.selectedState);
+        if (saved.selectedCats) setSelectedCats(saved.selectedCats);
+        if (saved.feedLang) setFeedLang(saved.feedLang);
+        if (saved.timeWindow) setTimeWindow(saved.timeWindow);
+        if (saved.viralAngle) setViralAngle(saved.viralAngle);
+        if (saved.trends) {
+          setTrends(saved.trends);
+          restoredTrends = true;
+        }
+      }
+    } catch {
+      // Ignore corrupt local state
+    }
+
     let activeModel = selectedTextModel;
-    const [sRes, mRes] = await Promise.all([
+    const [sRes, mRes, jRes] = await Promise.all([
       fetch("/api/settings"),
       fetch("/api/models"),
+      fetch("/api/jobs"),
     ]);
     if (sRes.ok) {
       const d = await sRes.json();
@@ -172,7 +290,13 @@ export default function StudioPage() {
       if (md.imageModels?.length) setImageModels(md.imageModels);
       setModelSource(md.source || "curated");
     }
-    await loadTrends(activeModel);
+    if (jRes.ok) {
+      const jd = await jRes.json();
+      if (jd.jobs) setSavedJobs(jd.jobs);
+    }
+    if (!restoredTrends) {
+      await loadTrends(activeModel);
+    }
   }
 
   useEffect(() => {
@@ -291,7 +415,7 @@ export default function StudioPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Imagen error");
       setImagenPreviews((prev) => ({ ...prev, [sceneId]: data.previewDataUrl }));
-      setManifest({
+      const nextManifest: ReelManifest = {
         ...manifest,
         assetKeys: {
           ...manifest.assetKeys,
@@ -300,7 +424,9 @@ export default function StudioPage() {
             [sceneId]: data.r2Key,
           },
         },
-      });
+      };
+      setManifest(nextManifest);
+      void saveManifestDraftToR2(nextManifest);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Imagen error");
     } finally {
@@ -308,9 +434,54 @@ export default function StudioPage() {
     }
   }
 
+  async function handleGenerateAllMissingImages() {
+    if (!manifest) return;
+    const missing = manifest.scenes.filter(
+      (sc) => sc.imagenPrompt && !manifest.assetKeys?.imagenStills?.[sc.id]
+    );
+    if (missing.length === 0) return;
+
+    let currentManifest = manifest;
+    for (let i = 0; i < missing.length; i++) {
+      const sc = missing[i];
+      setBusyMsg(
+        `Generating image ${i + 1}/${missing.length} (${sc.id}) via ${selectedImageModel}...`
+      );
+      const res = await fetch("/api/imagen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: currentManifest.jobId,
+          sceneId: sc.id,
+          prompt: sc.imagenPrompt!,
+          imageModel: selectedImageModel,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || `Failed on ${sc.id}`);
+        break;
+      }
+      setImagenPreviews((prev) => ({ ...prev, [sc.id]: data.previewDataUrl }));
+      currentManifest = {
+        ...currentManifest,
+        assetKeys: {
+          ...currentManifest.assetKeys,
+          imagenStills: {
+            ...currentManifest.assetKeys.imagenStills,
+            [sc.id]: data.r2Key,
+          },
+        },
+      };
+      setManifest(currentManifest);
+    }
+    setBusyMsg("");
+    await saveManifestDraftToR2(currentManifest);
+  }
+
   async function handleUploadToR2(
     file: File,
-    kind: "flow_clip" | "custom_bgm",
+    kind: "flow_clip" | "flow_image" | "custom_bgm",
     sceneId?: string
   ) {
     const jobId = manifest?.jobId || `draft_${Date.now()}`;
@@ -343,14 +514,26 @@ export default function StudioPage() {
             audio: { ...manifest.audio, mode: "custom_r2_mp3", trackKey: data.key },
           });
         }
+      } else if (kind === "flow_image" && sceneId && manifest) {
+        const nextManifest: ReelManifest = {
+          ...manifest,
+          assetKeys: {
+            ...manifest.assetKeys,
+            imagenStills: { ...manifest.assetKeys.imagenStills, [sceneId]: data.key },
+          },
+        };
+        setManifest(nextManifest);
+        void saveManifestDraftToR2(nextManifest);
       } else if (kind === "flow_clip" && sceneId && manifest) {
-        setManifest({
+        const nextManifest: ReelManifest = {
           ...manifest,
           assetKeys: {
             ...manifest.assetKeys,
             flowClips: { ...manifest.assetKeys.flowClips, [sceneId]: data.key },
           },
-        });
+        };
+        setManifest(nextManifest);
+        void saveManifestDraftToR2(nextManifest);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Upload error");
@@ -680,9 +863,25 @@ export default function StudioPage() {
         {/* RIGHT: Reel Builder & Render Dispatch */}
         <section className="lg:col-span-7 space-y-5">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
-            <h2 className="text-base font-bold flex items-center gap-2">
-              <Clapperboard className="w-4 h-4 text-indigo-400" /> 1. Topic &amp; Beat-Sync Audio
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <Clapperboard className="w-4 h-4 text-indigo-400" /> 1. Topic &amp; Beat-Sync Audio
+              </h2>
+              {savedJobs.length > 0 && (
+                <select
+                  value=""
+                  onChange={(e) => void loadSavedJobFromR2(e.target.value)}
+                  className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-emerald-300 max-w-[230px]"
+                >
+                  <option value="">Restore Saved Reel ({savedJobs.length})...</option>
+                  {savedJobs.map((j) => (
+                    <option key={j.jobId} value={j.jobId}>
+                      {j.topicTitle.slice(0, 38)} ({j.sceneCount}sc)
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
 
             <textarea
               rows={2}
@@ -846,8 +1045,39 @@ export default function StudioPage() {
                 />
               </div>
 
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                {manifest.scenes.map((sc) => (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Credit Saver:</strong> Nano Banana API is paid (~$0.039/img). Generate free/Flow-credit images in Google Flow &amp; upload below, or batch-generate missing API stills.
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allPrompts = manifest.scenes
+                        .filter((s) => s.imagenPrompt)
+                        .map((s) => `[${s.id}] ${s.imagenPrompt}`)
+                        .join("\n\n");
+                      void navigator.clipboard.writeText(allPrompts);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-400/40 text-amber-200 text-[11px] font-semibold flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" /> Copy All Image Prompts
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateAllMissingImages()}
+                    disabled={Boolean(busyMsg)}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <ImageIcon className="w-3 h-3" /> Generate Missing Stills (API)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
+                {manifest.scenes.map((sc) => {
+                  const stagedKey = manifest.assetKeys?.imagenStills?.[sc.id];
+                  return (
                   <div
                     key={sc.id}
                     className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2"
@@ -870,13 +1100,27 @@ export default function StudioPage() {
                           onClick={() =>
                             handleGenerateImagen(sc.id, sc.imagenPrompt!)
                           }
-                          className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-[11px] font-semibold flex items-center gap-1"
+                          disabled={Boolean(stagedKey) || Boolean(busyMsg)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
                         >
-                          <ImageIcon className="w-3 h-3" /> Generate Imagen Still
+                          <ImageIcon className="w-3 h-3" />{" "}
+                          {stagedKey ? "Image Cached in R2" : "Generate via API"}
                         </button>
-                        {imagenPreviews[sc.id] && (
+                        <label className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold cursor-pointer flex items-center gap-1">
+                          <Upload className="w-3 h-3" /> Upload Flow/Nano Image
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleUploadToR2(f, "flow_image", sc.id);
+                            }}
+                          />
+                        </label>
+                        {(imagenPreviews[sc.id] || stagedKey) && (
                           <span className="text-[11px] text-emerald-400">
-                            Still ready &amp; staged!
+                            Ready ({stagedKey?.split("/").pop()})
                           </span>
                         )}
                       </div>
@@ -907,7 +1151,8 @@ export default function StudioPage() {
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -6,7 +6,7 @@ import {
   isRetiredOrUnsupportedModel,
   normalizeModelId,
 } from "@/lib/geminiModels";
-import { getAdminSettings } from "@/lib/r2";
+import { getAdminSettings, getJsonFromR2, isR2Configured, putJsonToR2 } from "@/lib/r2";
 import { buildDirectorSystemPrompt } from "@/lib/skills";
 import { ReelManifestSchema } from "@/lib/timelineSchema";
 
@@ -105,6 +105,25 @@ export async function POST(req: Request) {
       assetKeys: { imagenStills: {}, flowClips: {} },
       settings: { ...settings, textModel: modelId },
     });
+
+    if (isR2Configured()) {
+      await putJsonToR2(`jobs/${manifest.jobId}/manifest.json`, manifest).catch(() => {});
+      const existing =
+        (await getJsonFromR2<Array<Record<string, unknown>>>("jobs/index.json")) || [];
+      const updated = [
+        {
+          jobId: manifest.jobId,
+          topicTitle: manifest.topicTitle,
+          createdAt: manifest.createdAt,
+          voiceProfile: manifest.settings.voiceProfile,
+          videoEngine: manifest.settings.videoEngine,
+          sceneCount: manifest.scenes.length,
+          imageCount: 0,
+        },
+        ...existing.filter((j) => j.jobId !== manifest.jobId),
+      ].slice(0, 20);
+      await putJsonToR2("jobs/index.json", updated).catch(() => {});
+    }
 
     return NextResponse.json({ manifest, modelUsed: modelId });
   } catch (err) {
