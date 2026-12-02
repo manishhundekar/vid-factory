@@ -18,6 +18,7 @@ import { CINEMATIC_AND_VIRAL_SKILLS } from "@/lib/skills";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [configured, setConfigured] = useState(true);
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
@@ -25,15 +26,25 @@ export default function AdminPage() {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
 
-  useEffect(() => {
-    Promise.all([
-      fetch("/api/auth/me").then((r) => r.json()),
-      fetch("/api/settings").then((r) => r.json()),
-    ]).then(([authData, setData]) => {
-      setAuthed(Boolean(authData.authenticated));
+  async function loadAdminSettings() {
+    const res = await fetch("/api/settings");
+    if (res.ok) {
+      const setData = await res.json();
       if (setData.settings) setSettings(setData.settings);
       setR2Configured(Boolean(setData.r2Configured));
-    });
+    }
+  }
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((authData) => {
+        setAuthed(Boolean(authData.authenticated));
+        setConfigured(Boolean(authData.configured));
+        if (authData.authenticated) {
+          loadAdminSettings();
+        }
+      });
   }, []);
 
   async function handleLogin(e: React.FormEvent) {
@@ -47,6 +58,7 @@ export default function AdminPage() {
     if (res.ok) {
       setAuthed(true);
       setPasscode("");
+      await loadAdminSettings();
     } else {
       const data = await res.json();
       setAuthError(data.error || "Invalid passcode");
@@ -103,10 +115,16 @@ export default function AdminPage() {
             <div>
               <h1 className="text-lg font-bold">Reel Factory Admin Login</h1>
               <p className="text-xs text-slate-400">
-                Enter your Vercel ADMIN_PASSCODE (default dev: admin123)
+                Sign in with your configured access passcode.
               </p>
             </div>
           </div>
+
+          {!configured && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+              Set <code>ADMIN_PASSCODE</code> and <code>AUTH_SECRET</code> (16+ chars) in environment variables first.
+            </div>
+          )}
 
           <input
             type="password"

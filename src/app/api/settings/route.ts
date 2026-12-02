@@ -7,20 +7,29 @@ import {
   saveAdminSettings,
 } from "@/lib/r2";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
+  const authed = await isAdminAuthenticated();
+  if (!authed) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
   const { settings, persistedInR2 } = await getAdminSettings();
-  return NextResponse.json({
-    settings,
-    persistedInR2,
-    r2Configured: isR2Configured(),
-  });
+  return NextResponse.json(
+    {
+      settings,
+      persistedInR2,
+      r2Configured: isR2Configured(),
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
 export async function PUT(req: Request) {
   const authed = await isAdminAuthenticated();
   if (!authed) {
     return NextResponse.json(
-      { error: "Admin login required to save settings" },
+      { error: "Authentication required" },
       { status: 401 }
     );
   }
@@ -36,7 +45,7 @@ export async function PUT(req: Request) {
           settings: parsed,
           persistedInR2: false,
           warning:
-            "Cloudflare R2 env vars are not set yet. Settings validated locally but not persisted to R2.",
+            "Cloudflare R2 env vars are not set yet. Settings validated but not persisted to R2.",
         },
         { status: 200 }
       );

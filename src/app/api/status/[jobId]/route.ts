@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { isAdminAuthenticated } from "@/lib/auth";
 import {
   createPresignedGetUrl,
   getJsonFromR2,
   objectExistsInR2,
 } from "@/lib/r2";
+
+export const dynamic = "force-dynamic";
 
 interface JobStatus {
   jobId: string;
@@ -18,6 +21,11 @@ export async function GET(
   _req: Request,
   context: { params: Promise<{ jobId: string }> }
 ) {
+  const authed = await isAdminAuthenticated();
+  if (!authed) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
   const { jobId } = await context.params;
   const outputKey = `renders/${jobId}.mp4`;
 
@@ -31,13 +39,18 @@ export async function GET(
     downloadUrl = await createPresignedGetUrl(outputKey);
   }
 
-  return NextResponse.json({
-    jobId,
-    stage: videoReady ? "ready" : statusObj?.stage || "queued",
-    progress: videoReady ? 100 : statusObj?.progress || 10,
-    message: statusObj?.message || (videoReady ? "Render complete" : "Waiting on cloud runner..."),
-    error: statusObj?.error || null,
-    videoReady,
-    downloadUrl,
-  });
+  return NextResponse.json(
+    {
+      jobId,
+      stage: videoReady ? "ready" : statusObj?.stage || "queued",
+      progress: videoReady ? 100 : statusObj?.progress || 10,
+      message:
+        statusObj?.message ||
+        (videoReady ? "Render complete" : "Waiting on cloud runner..."),
+      error: statusObj?.error || null,
+      videoReady,
+      downloadUrl,
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

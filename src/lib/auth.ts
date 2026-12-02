@@ -1,60 +1,41 @@
-import crypto from "crypto";
 import { cookies } from "next/headers";
+import {
+  getAdminPasscode,
+  isAuthConfigured,
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+  verifySessionToken,
+} from "./authToken";
 
-const COOKIE_NAME = "reel_admin_session";
-
-function getSecret(): string {
-  return process.env.AUTH_SECRET || "dev-only-insecure-secret-change-in-vercel";
+export function verifyPasscode(input?: string): { ok: boolean; reason?: string } {
+  if (!isAuthConfigured()) {
+    return {
+      ok: false,
+      reason:
+        "Server authentication is not configured. Set ADMIN_PASSCODE and AUTH_SECRET (16+ chars) in environment variables.",
+    };
+  }
+  const expected = getAdminPasscode()!;
+  if (!input || input.length !== expected.length) {
+    return { ok: false, reason: "Invalid passcode" };
+  }
+  let diff = 0;
+  for (let i = 0; i < input.length; i++) {
+    diff |= input.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0 ? { ok: true } : { ok: false, reason: "Invalid passcode" };
 }
 
-export function getExpectedPasscode(): string {
-  return process.env.ADMIN_PASSCODE || "admin123";
-}
-
-function signToken(payload: string): string {
-  const sig = crypto
-    .createHmac("sha256", getSecret())
-    .update(payload)
-    .digest("hex");
-  return `${payload}.${sig}`;
-}
-
-function verifyToken(token: string): boolean {
-  const parts = token.split(".");
-  if (parts.length !== 2) return false;
-  const [payload, sig] = parts;
-  const expected = crypto
-    .createHmac("sha256", getSecret())
-    .update(payload)
-    .digest("hex");
-  if (sig.length !== expected.length) return false;
-  const valid = crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-  if (!valid) return false;
-  const exp = Number(payload);
-  return Number.isFinite(exp) && Date.now() < exp;
-}
-
-export async function createAdminSessionCookie(): Promise<{
-  name: string;
-  value: string;
-  maxAge: number;
-}> {
-  const maxAge = 60 * 60 * 24 * 7; // 7 days
-  const exp = String(Date.now() + maxAge * 1000);
-  return {
-    name: COOKIE_NAME,
-    value: signToken(exp),
-    maxAge,
-  };
+export async function createAdminSessionCookie() {
+  return signSessionToken();
 }
 
 export async function isAdminAuthenticated(): Promise<boolean> {
   const store = await cookies();
-  const cookie = store.get(COOKIE_NAME);
-  if (!cookie?.value) return false;
-  return verifyToken(cookie.value);
+  const cookie = store.get(SESSION_COOKIE_NAME);
+  return verifySessionToken(cookie?.value);
 }
 
 export function getSessionCookieName(): string {
-  return COOKIE_NAME;
+  return SESSION_COOKIE_NAME;
 }
