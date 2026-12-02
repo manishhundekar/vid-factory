@@ -1,0 +1,8 @@
+kokoro-onnx
+faster-whisper
+librosa
+boto3
+soundfile
+numpy
+transformers
+torch

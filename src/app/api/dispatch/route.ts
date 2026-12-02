@@ -4,18 +4,26 @@ import { isR2Configured, putJsonToR2 } from "@/lib/r2";
 import { ReelManifestSchema } from "@/lib/timelineSchema";
 
 async function triggerGitHubActions(jobId: string, manifestKey: string) {
-  const { GH_OWNER, GH_REPO, GH_PAT } = process.env;
-  if (!GH_OWNER || !GH_REPO || !GH_PAT) {
+  const rawOwner = process.env.GH_OWNER?.trim();
+  const rawRepo = process.env.GH_REPO?.trim();
+  const pat = process.env.GH_PAT?.trim();
+  if (!rawOwner || !rawRepo || !pat) {
     throw new Error(
       "GitHub Actions dispatch requires GH_OWNER, GH_REPO, and GH_PAT env vars."
     );
   }
+  const owner = rawOwner.replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+  const repo = rawRepo
+    .replace(/^https?:\/\/github\.com\/[^/]+\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+
   const res = await fetch(
-    `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/actions/workflows/render-reel.yml/dispatches`,
+    `https://api.github.com/repos/${owner}/${repo}/actions/workflows/render-reel.yml/dispatches`,
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${GH_PAT}`,
+        Authorization: `Bearer ${pat}`,
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
       },
@@ -29,7 +37,13 @@ async function triggerGitHubActions(jobId: string, manifestKey: string) {
     }
   );
   if (!res.ok) {
-    throw new Error(`GitHub Actions error (${res.status}): ${await res.text()}`);
+    const errBody = await res.text();
+    if (res.status === 404) {
+      throw new Error(
+        `GitHub Actions 404 on ${owner}/${repo} (render-reel.yml). Check: (1) Enable Actions in GitHub -> Settings -> Actions -> General, (2) Verify render-reel.yml appears under the Actions tab, and (3) Ensure GH_PAT has Actions: Read & write + Contents: Read on ${owner}/${repo}. Raw: ${errBody}`
+      );
+    }
+    throw new Error(`GitHub Actions error (${res.status}): ${errBody}`);
   }
 }
 
