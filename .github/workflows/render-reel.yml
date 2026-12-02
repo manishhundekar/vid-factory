@@ -1,0 +1,68 @@
+name: Cloud Render Reel (Combo 2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Reel Job ID"
+        required: true
+        type: string
+      manifest_key:
+        description: "Cloudflare R2 Manifest Key"
+        required: true
+        type: string
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install FFmpeg, Indic Fonts & System Audio Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libsndfile1 fonts-noto-core fonts-noto-extra
+
+      - name: Install Python TTS, Whisper & Librosa Dependencies
+        run: |
+          pip install --upgrade pip
+          pip install kokoro-onnx faster-whisper librosa boto3 soundfile numpy transformers torch
+          pip install git+https://github.com/huggingface/parler-tts.git || true
+
+      - name: Install Worker Node Dependencies (HyperFrames + Remotion)
+        working-directory: worker
+        run: |
+          npm install
+          npx playwright install chromium --with-deps
+
+      - name: Run TTS, Word Alignment & Beat-Sync Pipeline
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          JOB_ID: ${{ inputs.job_id }}
+          MANIFEST_KEY: ${{ inputs.manifest_key }}
+        run: python worker/pipeline.py
+
+      - name: Render Video & Apply Cinematic LUT/Grain/Foley Mix
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: bash worker/run_render.sh

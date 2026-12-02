@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+export const VideoEngineEnum = z.enum(["hyperframes", "remotion"]);
+export const VoiceProfileEnum = z.enum(["hindi_kokoro", "kannada_indic"]);
+export const KokoroHindiVoiceEnum = z.enum([
+  "hf_alpha",
+  "hf_beta",
+  "hm_omega",
+  "hm_psi",
+]);
+export const KannadaEngineEnum = z.enum(["mms_tts_kan", "indic_parler_tts"]);
+export const ExecutionTargetEnum = z.enum([
+  "gh_actions",
+  "hf_space",
+  "parallel_both",
+]);
+export const LutPresetEnum = z.enum([
+  "teal_orange_thriller",
+  "noir_breaking",
+  "golden_documentary",
+  "clean_tech",
+]);
+export const CaptionStyleEnum = z.enum([
+  "karaoke_pop",
+  "cinematic_subtitle",
+  "bold_impact",
+]);
+
+export const AdminSettingsSchema = z.object({
+  videoEngine: VideoEngineEnum.default("hyperframes"),
+  voiceProfile: VoiceProfileEnum.default("hindi_kokoro"),
+  kokoroHindiVoice: KokoroHindiVoiceEnum.default("hm_omega"),
+  kannadaEngine: KannadaEngineEnum.default("mms_tts_kan"),
+  executionTarget: ExecutionTargetEnum.default("gh_actions"),
+  zeroExtraAccountMode: z.literal(true).default(true),
+  cinematic: z.object({
+    dramaContrast: z.number().min(0).max(100).default(85),
+    filmGrain: z.number().min(0).max(100).default(35),
+    beatShakeIntensity: z.number().min(0).max(100).default(70),
+    vignetteStrength: z.number().min(0).max(100).default(65),
+    lutPreset: LutPresetEnum.default("teal_orange_thriller"),
+    targetFps: z.union([z.literal(30), z.literal(60)]).default(60),
+    enableSpeedRamp: z.boolean().default(true),
+    captionStyle: CaptionStyleEnum.default("karaoke_pop"),
+    realismDirective: z
+      .string()
+      .max(400)
+      .default(
+        "85mm anamorphic cinema lens, volumetric chiaroscuro rim lighting, ultra-detailed hyperrealistic textures, shallow depth of field, dramatic low-angle framing"
+      ),
+  }),
+  updatedAt: z.string().optional(),
+});
+
+export type AdminSettings = z.infer<typeof AdminSettingsSchema>;
+
+export const DEFAULT_ADMIN_SETTINGS: AdminSettings = AdminSettingsSchema.parse({
+  cinematic: {},
+});

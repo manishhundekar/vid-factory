@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Combo 2 v2 — Cinematic India &amp; IG/YT Reel Factory</title>
+  <style>
+    :root {
+      --bg: #05070e;
+      --bg-radial: radial-gradient(circle at 15% 0%, rgba(99,102,241,0.2), transparent 45%),
+                   radial-gradient(circle at 85% 10%, rgba(245,158,11,0.14), transparent 42%),
+                   radial-gradient(circle at 50% 92%, rgba(16,185,129,0.1), transparent 50%);
+      --glass: rgba(14, 20, 35, 0.8);
+      --glass-2: rgba(22, 30, 52, 0.88);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-gold: rgba(245, 158, 11, 0.38);
+      --border-indigo: rgba(99, 102, 241, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --gold: #fbbf24;
+      --indigo: #818cf8;
+      --cyan: #22d3ee;
+      --emerald: #34d399;
+      --rose: #fb7185;
+      --code-bg: #03050a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      background-image: var(--bg-radial);
+      background-attachment: fixed;
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      font-size: 14px;
+    }
+
+    /* Sticky Topbar */
+    .topbar {
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      background: rgba(5, 7, 14, 0.84);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1280px; margin: 0 auto; padding: 12px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.02em; font-size: 15px; }
+    .brand-gem {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, #6366f1, #f59e0b);
+      display: grid; place-items: center; font-size: 14px;
+      box-shadow: 0 0 22px rgba(99,102,241,0.45);
+    }
+
+    /* Main Navigation Tabs */
+    .main-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    .main-tab {
+      white-space: nowrap; padding: 7px 13px; border-radius: 9px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+      color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .main-tab:hover { color: var(--text); border-color: var(--indigo); }
+    .main-tab.active {
+      background: linear-gradient(135deg, #4f46e5, #6366f1);
+      color: #fff; border-color: transparent;
+      box-shadow: 0 4px 16px rgba(99,102,241,0.35);
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 26px 20px 80px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Hero */
+    .hero {
+      position: relative; border-radius: 24px; padding: 30px 28px;
+      background: linear-gradient(145deg, rgba(22, 29, 49, 0.92), rgba(10, 14, 26, 0.96));
+      border: 1px solid var(--border-indigo);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+      margin-bottom: 24px;
+    }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 11px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      letter-spacing: 0.03em; text-transform: uppercase;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+    }
+    .pill.gold { color: var(--gold); border-color: var(--border-gold); background: rgba(245,158,11,0.1); }
+    .pill.emerald { color: var(--emerald); border-color: rgba(52,211,153,0.35); background: rgba(16,185,129,0.1); }
+    .pill.indigo { color: var(--indigo); border-color: var(--border-indigo); background: rgba(99,102,241,0.12); }
+    .pill.cyan { color: var(--cyan); border-color: rgba(34,211,238,0.35); background: rgba(34,211,238,0.1); }
+    .pill.rose { color: var(--rose); border-color: rgba(251,113,133,0.35); background: rgba(251,113,133,0.1); }
+
+    h1 {
+      margin: 0 0 10px; font-size: clamp(24px, 3.6vw, 35px); font-weight: 850;
+      letter-spacing: -0.03em; line-height: 1.15;
+      background: linear-gradient(95deg, #ffffff 10%, #c7d2fe 55%, #fde68a 95%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    h2 { margin: 0 0 10px; font-size: 20px; letter-spacing: -0.02em; }
+    h3 { margin: 0 0 8px; font-size: 15.5px; }
+    p { margin: 0 0 10px; color: var(--muted); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-top: 16px; }
+    .kpi { background: rgba(5, 8, 16, 0.65); border: 1px solid var(--border); border-radius: 14px; padding: 13px 15px; }
+    .kpi .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi .value { font-size: 18px; font-weight: 800; margin-top: 3px; color: #fff; }
+    .kpi .sub { font-size: 11.5px; color: var(--emerald); margin-top: 2px; }
+
+    /* Cards & Grids */
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+    .card {
+      background: var(--glass); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 18px; padding: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    }
+    .card.gold-edge { border-color: var(--border-gold); }
+    .card.indigo-edge { border-color: var(--border-indigo); }
+
+    .callout {
+      border-radius: 12px; padding: 14px 16px; border: 1px solid var(--border);
+      background: var(--glass-2); margin-bottom: 16px; font-size: 13.5px;
+    }
+    .callout.warn { border-left: 4px solid var(--gold); }
+    .callout.ok { border-left: 4px solid var(--emerald); }
+    .callout.info { border-left: 4px solid var(--cyan); }
+
+    ul.clean { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    ul.clean li { margin-bottom: 6px; }
+    ul.clean li strong { color: var(--text); }
+
+    /* Interactive Admin Simulator */
+    .seg-group { display: flex; gap: 6px; background: rgba(5,8,16,0.7); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+    .seg-btn {
+      flex: 1; padding: 7px 10px; border-radius: 7px; border: none; background: transparent;
+      color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: all 0.15s;
+    }
+    .seg-btn.active { background: var(--indigo); color: #fff; }
+    .slider-row { margin-top: 12px; }
+    .slider-top { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px; }
+    input[type="range"] { width: 100%; accent-color: var(--gold); cursor: pointer; }
+    select {
+      width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: rgba(5,8,16,0.85); color: var(--text); font-size: 13px;
+    }
+
+    /* Progress Tabs */
+    .prog-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .prog-tab {
+      white-space: nowrap; padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--glass); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .prog-tab.active { background: rgba(52,211,153,0.18); color: var(--emerald); border-color: rgba(52,211,153,0.45); }
+    .overall-progress {
+      background: var(--glass); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .track { flex: 1 1 240px; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; border: 1px solid var(--border); }
+    .fill { height: 100%; width: 0%; background: linear-gradient(90deg, #6366f1, #22d3ee, #34d399); transition: width 0.25s ease; }
+
+    .phase-card { background: var(--glass-2); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 14px; }
+    .phase-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .check-row {
+      display: flex; align-items: flex-start; gap: 10px; padding: 8px 0;
+      border-bottom: 1px dashed rgba(148,163,184,0.15); cursor: pointer; font-size: 13px; color: #cbd5e1;
+    }
+    .check-row:last-child { border-bottom: none; }
+    .check-row input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--emerald); cursor: pointer; }
+    .check-row.done span { text-decoration: line-through; color: var(--muted); }
+
+    /* Code Tabs */
+    .code-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .code-tab {
+      white-space: nowrap; padding: 7px 13px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--glass); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .code-tab.active { background: var(--indigo); color: #fff; border-color: transparent; }
+    .code-panel { display: none; }
+    .code-panel.active { display: block; }
+    .code-shell { background: var(--code-bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .code-bar {
+      display: flex; justify-content: space-between; align-items: center; padding: 9px 14px;
+      background: rgba(255,255,255,0.03); border-bottom: 1px solid var(--border);
+      font-size: 12px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace;
+    }
+    .copy-btn {
+      padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: rgba(99,102,241,0.16); color: #c7d2fe; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    pre { margin: 0; padding: 15px; overflow-x: auto; font-family: "Cascadia Code", Consolas, monospace; font-size: 12.2px; line-height: 1.52; color: #dbeafe; }
+    code { font-family: "Cascadia Code", Consolas, monospace; background: rgba(99,102,241,0.14); color: #c7d2fe; padding: 2px 5px; border-radius: 5px; font-size: 12px; }
+    .diagram-box { background: rgba(7,10,19,0.95); border: 1px solid var(--border); border-radius: 18px; padding: 18px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-gem">&#9889;</div>
+        <span>CLOUD COMBO 2 &middot; CINEMATIC EDITION</span>
+      </div>
+      <nav class="main-tabs" role="tablist">
+        <button class="main-tab active" data-tab="topology">1. Topology &amp; HF Scope</button>
+        <button class="main-tab" data-tab="admin-ui">2. Admin Controls &amp; Kannada Note</button>
+        <button class="main-tab" data-tab="skills">3. Cinematic &amp; Viral Skills</button>
+        <button class="main-tab" data-tab="progress">4. Plan &amp; Progress Tabs</button>
+        <button class="main-tab" data-tab="code">5. Starter Code</button>
+      </nav>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="pill-row">
+        <span class="pill gold">Cinematic &middot; HD &middot; Hyperrealistic &middot; Dramatic</span>
+        <span class="pill emerald">Always Zero-Extra-Account Mode</span>
+        <span class="pill indigo">Admin Toggle: HyperFrames &harr; Remotion</span>
+        <span class="pill cyan">Hindi + Kannada TTS</span>
+        <span class="pill rose">Future Scope: HF Spaces Parallel</span>
+      </div>
+      <h1>Cinematic India News &times; IG &amp; YouTube Shorts Factory</h1>
+      <p>
+        Updated <strong>Cloud Combo 2</strong> blueprint tailored to your exact specs: <strong>Admin Login + Live Settings Panel</strong> (persisted in Cloudflare R2),
+        one-click toggle between <strong>HyperFrames</strong> &amp; <strong>Remotion</strong>, <strong>Hindi &amp; Kannada</strong> voices,
+        <strong>IG + YouTube Trending algorithm skills</strong>, a dedicated <strong>Cinematic/Hyperrealistic Director Engine</strong>, and
+        <strong>Hugging Face Spaces</strong> wired as a secondary parallel worker for simultaneous multi-language renders.
+      </p>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">Trend Discovery</div>
+          <div class="value">Zero-Extra-Account</div>
+          <div class="sub">Trends IN + News IN + YT RSS + Gemini</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Primary + Secondary</div>
+          <div class="value">GH Actions + HF Space</div>
+          <div class="sub">Parallel Hindi &amp; Kannada execution</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Visual Fidelity</div>
+          <div class="value">1080&times;1920 @ 60fps</div>
+          <div class="sub">LUTs, Film Grain, 3D Parallax, Foley</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Admin Settings Store</div>
+          <div class="value">Cloudflare R2 JSON</div>
+          <div class="sub">Zero Vercel KV / Postgres used</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: TOPOLOGY & HF FUTURE SCOPE -->
+    <section id="topology" class="tab-panel active">
+      <div class="diagram-box">
+        <svg viewBox="0 0 1120 355" width="100%" style="min-width:860px;height:auto;display:block;">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8" />
+            </marker>
+            <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+            </marker>
+          </defs>
+
+          <!-- Admin UI -->
+          <rect x="16" y="35" width="195" height="145" rx="14" fill="#111827" stroke="#fbbf24" stroke-width="1.6"/>
+          <text x="32" y="60" fill="#fbbf24" font-size="11" font-weight="700">ADMIN LOGIN PANEL</text>
+          <text x="32" y="82" fill="#f8fafc" font-size="14" font-weight="700">Control &amp; Tweaks</text>
+          <text x="32" y="104" fill="#cbd5e1" font-size="11.5">&bull; HyperFrames &harr; Remotion</text>
+          <text x="32" y="122" fill="#cbd5e1" font-size="11.5">&bull; Hindi &harr; Kannada</text>
+          <text x="32" y="140" fill="#cbd5e1" font-size="11.5">&bull; Drama / LUT / Grain / Pace</text>
+          <text x="32" y="158" fill="#34d399" font-size="11.5">&bull; Download Final MP4</text>
+
+          <!-- Vercel Next.js -->
+          <rect x="255" y="25" width="245" height="165" rx="16" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.8"/>
+          <text x="273" y="50" fill="#c7d2fe" font-size="11" font-weight="700">VERCEL FREE (DEPLOY ONLY)</text>
+          <text x="273" y="72" fill="#fff" font-size="14.5" font-weight="700">Next.js Orchestrator</text>
+          <text x="273" y="94" fill="#cbd5e1" font-size="11.5">&bull; /api/auth + /api/settings (R2)</text>
+          <text x="273" y="114" fill="#cbd5e1" font-size="11.5">&bull; /api/trends (0-Extra-Account)</text>
+          <text x="273" y="134" fill="#cbd5e1" font-size="11.5">&bull; /api/script (5 Cinematic Skills)</text>
+          <text x="273" y="154" fill="#fde68a" font-size="11.5">&bull; /api/dispatch (Parallel Fan-Out)</text>
+          <text x="273" y="174" fill="#94a3b8" font-size="11">&bull; /api/imagen + Flow Dropzone</text>
+
+          <!-- Primary Worker: GH Actions -->
+          <rect x="560" y="18" width="275" height="145" rx="16" fill="#0f172a" stroke="#22d3ee" stroke-width="1.8"/>
+          <text x="578" y="42" fill="#22d3ee" font-size="11" font-weight="700">PRIMARY CLOUD WORKER</text>
+          <text x="578" y="64" fill="#fff" font-size="14.5" font-weight="700">GitHub Actions (4 vCPU / 16GB)</text>
+          <text x="578" y="86" fill="#cbd5e1" font-size="11.5">1. Kokoro Hindi / MMS Kannada</text>
+          <text x="578" y="106" fill="#cbd5e1" font-size="11.5">2. faster-whisper + librosa beat sync</text>
+          <text x="578" y="126" fill="#cbd5e1" font-size="11.5">3. HyperFrames OR Remotion Render</text>
+          <text x="578" y="146" fill="#34d399" font-size="11.5">4. FFmpeg Cinematic LUT + Grain + Mix</text>
+
+          <!-- Secondary Worker: HF Spaces -->
+          <rect x="560" y="185" width="275" height="125" rx="16" fill="#17153b" stroke="#fb7185" stroke-width="1.6" stroke-dasharray="6 4"/>
+          <text x="578" y="210" fill="#fb7185" font-size="11" font-weight="700">FUTURE SCOPE &middot; PARALLEL WORKER</text>
+          <text x="578" y="232" fill="#fff" font-size="14" font-weight="700">Hugging Face Spaces (Docker)</text>
+          <text x="578" y="254" fill="#cbd5e1" font-size="11.5">2 vCPU / 16 GB RAM + ZeroGPU</text>
+          <text x="578" y="274" fill="#cbd5e1" font-size="11.5">Runs Indic Parler-TTS Kannada &amp;</text>
+          <text x="578" y="294" fill="#fde68a" font-size="11.5">parallel batch renders simultaneously</text>
+
+          <!-- Cloudflare R2 -->
+          <rect x="895" y="40" width="205" height="185" rx="16" fill="#022c22" stroke="#34d399" stroke-width="1.8"/>
+          <text x="912" y="66" fill="#6ee7b7" font-size="11" font-weight="700">CLOUDFLARE R2 ($0 EGRESS)</text>
+          <text x="912" y="88" fill="#fff" font-size="14.5" font-weight="700">Config &amp; Media Vault</text>
+          <text x="912" y="112" fill="#d1fae5" font-size="11.5">&bull; config/admin-settings.json</text>
+          <text x="912" y="132" fill="#d1fae5" font-size="11.5">&bull; jobs/{id}/manifest.json</text>
+          <text x="912" y="152" fill="#d1fae5" font-size="11.5">&bull; vault/luts/ + bgm/ + sfx/</text>
+          <text x="912" y="174" fill="#fde68a" font-size="12" font-weight="700">&rarr; renders/{id}.mp4</text>
+          <text x="912" y="198" fill="#6ee7b7" font-size="11">Zero Vercel Blob / DB needed</text>
+
+          <!-- Arrows -->
+          <line x1="211" y1="98" x2="251" y2="98" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrGold)"/>
+          <line x1="500" y1="88" x2="555" y2="88" stroke="#818cf8" stroke-width="2" marker-end="url(#arr)"/>
+          <path d="M 500 135 L 530 135 L 530 245 L 555 245" fill="none" stroke="#fb7185" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+          <line x1="835" y1="95" x2="890" y2="95" stroke="#818cf8" stroke-width="2" marker-end="url(#arr)"/>
+          <path d="M 835 245 L 995 245 L 995 230" fill="none" stroke="#fb7185" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr)"/>
+          <path d="M 995 225 L 995 332 L 110 332 L 110 185" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arr)"/>
+        </svg>
+      </div>
+
+      <div class="callout info" style="margin-top:16px;">
+        <strong>Future Scope — Parallel Execution on Hugging Face Spaces:</strong> Because both GitHub Actions and Hugging Face Spaces read the exact same
+        <code class="inline">jobs/{jobId}/manifest.json</code> from Cloudflare R2, flipping <strong>Parallel Mode</strong> in the Admin Panel lets Vercel dispatch
+        <strong>Hindi</strong> to GitHub Actions while dispatching <strong>Kannada</strong> (or a 2nd story) to an HF Spaces Docker container (2 vCPU / 16 GB RAM + ZeroGPU) at the exact same moment!
+      </div>
+    </section>
+
+    <!-- TAB 2: ADMIN SETTINGS & KANNADA TRUTH -->
+    <section id="admin-ui" class="tab-panel">
+      <div class="callout warn">
+        <strong>Important Technical Fact About "Kokoro Kannada":</strong> Official <strong>Kokoro-82M</strong> natively supports <strong>Hindi (<code>hi</code>: <code>hf_alpha</code>, <code>hf_beta</code>, <code>hm_omega</code>, <code>hm_psi</code>)</strong>,
+        English, Japanese, Mandarin, Spanish, French, Italian, and Portuguese &mdash; <strong>Kokoro-82M does NOT natively support Kannada (<code>kn</code>) yet.</strong>
+        <br/><br/>
+        <strong>Clean Zero-Extra-Account Solution:</strong> In the Admin Panel, selecting <strong>Hindi</strong> routes to <strong>Kokoro-82M (<code>kokoro-onnx</code>)</strong>, while selecting <strong>Kannada</strong> routes automatically to open-source <strong>Meta MMS-TTS Kannada (<code>facebook/mms-tts-kan</code>)</strong> on GitHub Actions CPU OR expressive <strong>AI4Bharat Indic Parler-TTS (Apache 2.0)</strong> on Hugging Face ZeroGPU &mdash; zero extra accounts, 100% open-source!
+      </div>
+
+      <div class="grid grid-2">
+        <!-- Live Admin Panel Preview -->
+        <div class="card gold-edge">
+          <h3>Interactive Admin Panel Simulator (Saved to R2 JSON)</h3>
+          <p style="font-size:12.5px;">These exact controls live behind your Vercel Admin Login (<code>/admin</code>) and dynamically control every render:</p>
+
+          <div style="margin-top:14px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px;">1. Programmatic Video Engine</label>
+            <div class="seg-group" id="adm-engine">
+              <button class="seg-btn active" data-val="hyperframes">HyperFrames (Apache 2.0)</button>
+              <button class="seg-btn" data-val="remotion">Remotion (React/TSX)</button>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px;">2. Voice &amp; Language Pipeline</label>
+            <div class="seg-group" id="adm-lang">
+              <button class="seg-btn active" data-val="hindi_kokoro">Hindi (Kokoro-82M)</button>
+              <button class="seg-btn" data-val="kannada_indic">Kannada (Indic-Parler / MMS)</button>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:5px;">3. Cloud Execution Target (Parallel Scope)</label>
+            <select id="adm-worker">
+              <option value="gh_actions">Primary: GitHub Actions (4 vCPU / 16 GB)</option>
+              <option value="hf_space">Secondary: Hugging Face Spaces (ZeroGPU / 16 GB)</option>
+              <option value="parallel_both">Parallel Fan-Out: GH Actions + HF Space Together</option>
+            </select>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top"><span>Visual Drama &amp; Chiaroscuro Contrast</span><strong id="lbl-drama">85%</strong></div>
+            <input type="range" id="rng-drama" min="0" max="100" value="85" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top"><span>35mm Film Grain &amp; Vignette</span><strong id="lbl-grain">35%</strong></div>
+            <input type="range" id="rng-grain" min="0" max="100" value="35" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top"><span>Beat-Drop Camera Shake &amp; Speed Ramp</span><strong id="lbl-shake">70%</strong></div>
+            <input type="range" id="rng-shake" min="0" max="100" value="70" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top"><span>Color Grade LUT Preset</span></div>
+            <select id="adm-lut">
+              <option value="teal_orange_thriller">Teal &amp; Amber Blockbuster Thriller</option>
+              <option value="noir_breaking">High-Contrast Crimson Breaking Noir</option>
+              <option value="golden_documentary">Hyperrealistic Golden Documentary</option>
+              <option value="clean_tech">Crisp Deep-Slate Tech Editorial</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Live Generated JSON Config -->
+        <div class="card indigo-edge">
+          <h3>Live <code>admin-settings.json</code> Preview</h3>
+          <p style="font-size:12.5px;">Next.js writes this object directly to Cloudflare R2 (<code>config/admin-settings.json</code>) on save &mdash; zero database required.</p>
+          <div class="code-shell" style="margin-top:10px;">
+            <div class="code-bar"><span>R2 &rarr; config/admin-settings.json</span></div>
+            <pre id="json-preview"></pre>
+          </div>
+          <ul class="clean" style="margin-top:12px;">
+            <li><strong>Zero-Extra-Account Mode Locked:</strong> Trends always pull from Google Trends IN RSS, Google News IN/HI/KN RSS, YouTube India Trending RSS, and Gemini <code>googleSearch</code> Grounding.</li>
+            <li><strong>Simple Admin Gate:</strong> Protected by signed HTTP-only cookie from <code>ADMIN_PASSCODE</code> so only you can change settings or dispatch cloud renders.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CINEMATIC & VIRAL SKILLS -->
+    <section id="skills" class="tab-panel">
+      <div class="callout ok">
+        <strong>Modular Skills Architecture (<code>skills/</code> + Admin Sliders):</strong> To guarantee every Reel looks <strong>cinematic, HD, hyperrealistic, and dramatic</strong> while obeying <strong>IG Reels + YouTube Shorts algorithms</strong>, we codify 6 composable skills into both the Gemini director prompt and the Cloud Worker renderer.
+      </div>
+
+      <div class="grid grid-3">
+        <div class="card gold-edge">
+          <span class="pill gold">Skill 01</span>
+          <h3 style="margin-top:8px;">Hyperrealistic Prompt Architect</h3>
+          <p style="font-size:12.5px;">Enriches Imagen &amp; Google Flow prompts with physical cinematography rules &mdash; never flat AI illustrations.</p>
+          <ul class="clean">
+            <li>85mm / 35mm anamorphic lens depth-of-field</li>
+            <li>Volumetric rim lighting, atmospheric haze, micro-skin/surface texture</li>
+            <li>Dramatic low-angle composition + 9:16 vertical framing</li>
+          </ul>
+        </div>
+
+        <div class="card indigo-edge">
+          <span class="pill indigo">Skill 02</span>
+          <h3 style="margin-top:8px;">FFmpeg Cinema LUT &amp; Film Stack</h3>
+          <p style="font-size:12.5px;">Runs a post-render color &amp; texture pass driven directly by your Admin Panel sliders.</p>
+          <ul class="clean">
+            <li><code>eq</code> contrast/saturation curves + custom <code>.cube</code> LUTs</li>
+            <li>Organic 35mm film grain (<code>noise=alls=...</code>) &amp; elliptical vignette</li>
+            <li>1080&times;1920 @ 60fps <code>minterpolate</code> / crisp H.264 High Profile</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill cyan">Skill 03</span>
+          <h3 style="margin-top:8px;">3D Parallax &amp; Beat-Rig Camera</h3>
+          <p style="font-size:12.5px;">Turns static stills &amp; cards into dramatic cinema shots inside HyperFrames/Remotion.</p>
+          <ul class="clean">
+            <li>Foreground/background split parallax + slow dolly-in</li>
+            <li>Beat-synced micro camera impact on bass drops</li>
+            <li>Speed-ramped whip transitions &amp; subtle letterbox bars</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill rose">Skill 04</span>
+          <h3 style="margin-top:8px;">Dramatic Foley &amp; Ducking Mix</h3>
+          <p style="font-size:12.5px;">Builds theatrical tension underneath fast Indian news narration.</p>
+          <ul class="clean">
+            <li>Sub-bass risers 0.8s before major reveal scenes</li>
+            <li>Precision SFX cues: <code>boom</code>, <code>whoosh</code>, <code>shutter</code>, <code>tension_tick</code></li>
+            <li><code>-14 dB</code> FFmpeg sidechain compression when voice speaks</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill emerald">Skill 05</span>
+          <h3 style="margin-top:8px;">IG + YT Shorts Viral Algorithm</h3>
+          <p style="font-size:12.5px;">Dual-platform pacing engineered for both Mosseri's Reels signals &amp; YouTube Shorts retention.</p>
+          <ul class="clean">
+            <li><strong>0&ndash;1.7s:</strong> Pattern-interrupt visual + provocative open loop</li>
+            <li><strong>Every 2.5s:</strong> Mandatory visual cut/angle change (kills swipe-away)</li>
+            <li><strong>End &rarr; Start:</strong> Seamless sentence loop boosting >100% average view duration + DM-Send CTA</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="pill gold">Skill 06</span>
+          <h3 style="margin-top:8px;">Bilingual Safe-Zone Typography</h3>
+          <p style="font-size:12.5px;">Renders razor-sharp Devanagari (Hindi) and Kannada scripts without glyph clipping.</p>
+          <ul class="clean">
+            <li>Bundles <strong>Noto Sans Devanagari</strong> &amp; <strong>Noto Sans Kannada</strong> in worker</li>
+            <li>Word-pop karaoke highlights placed inside IG/YT safe-zone margins</li>
+            <li>Dynamic dramatic drop-shadows + glowing highlight keyword pill</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PLAN OF ACTION + PROGRESS TABS -->
+    <section id="progress" class="tab-panel">
+      <div class="overall-progress">
+        <strong id="prog-text" style="min-width:155px;">0 / 20 Tasks Done</strong>
+        <div class="track"><div class="fill" id="prog-fill"></div></div>
+        <span style="font-size:12px;color:var(--muted);">Persisted in browser localStorage</span>
+      </div>
+
+      <div class="prog-tabs" role="tablist">
+        <button class="prog-tab active" data-ptab="all">All Phases (20)</button>
+        <button class="prog-tab" data-ptab="p1">Phase 1: R2 &amp; Auth</button>
+        <button class="prog-tab" data-ptab="p2">Phase 2: Admin + IG/YT Radar</button>
+        <button class="prog-tab" data-ptab="p3">Phase 3: Dual Engines &amp; Skills</button>
+        <button class="prog-tab" data-ptab="p4">Phase 4: HF Parallel Scope</button>
+      </div>
+
+      <div id="progress-list"></div>
+    </section>
+
+    <!-- TAB 5: STARTER IMPLEMENTATION CODE -->
+    <section id="code" class="tab-panel">
+      <div class="code-tabs">
+        <button class="code-tab active" data-code="settings">1. adminSettingsSchema.ts</button>
+        <button class="code-tab" data-code="trends">2. api/trends/route.ts (0-Account IG+YT)</button>
+        <button class="code-tab" data-code="script">3. api/script/route.ts (6 Skills Prompt)</button>
+        <button class="code-tab" data-code="pipeline">4. worker/pipeline.py (Hindi + Kannada)</button>
+        <button class="code-tab" data-code="cinema">5. worker/cinema_grade.sh (LUT + Grain)</button>
+        <button class="code-tab" data-code="hf">6. hf-space/app.py (Parallel Future)</button>
+      </div>
+
+      <div id="code-settings" class="code-panel active">
+        <div class="code-shell">
+          <div class="code-bar"><span>src/lib/adminSettings.ts (Stored in R2 config/admin-settings.json)</span><button class="copy-btn">Copy</button></div>
+<pre>import { z } from "zod";
+
+export const AdminSettingsSchema = z.object({
+  videoEngine: z.enum(["hyperframes", "remotion"]).default("hyperframes"),
+  voiceProfile: z.enum(["hindi_kokoro", "kannada_indic"]).default("hindi_kokoro"),
+  kokoroHindiVoice: z.enum(["hf_alpha", "hf_beta", "hm_omega", "hm_psi"]).default("hm_omega"),
+  kannadaEngine: z.enum(["mms_tts_kan", "indic_parler_tts"]).default("mms_tts_kan"),
+  executionTarget: z.enum(["gh_actions", "hf_space", "parallel_both"]).default("gh_actions"),
+  zeroExtraAccountMode: z.literal(true).default(true),
+  cinematic: z.object({
+    dramaContrast: z.number().min(0).max(100).default(85),
+    filmGrain: z.number().min(0).max(100).default(35),
+    beatShakeIntensity: z.number().min(0).max(100).default(70),
+    lutPreset: z.enum([
+      "teal_orange_thriller",
+      "noir_breaking",
+      "golden_documentary",
+      "clean_tech"
+    ]).default("teal_orange_thriller"),
+    targetFps: z.union([z.literal(30), z.literal(60)]).default(60),
+    enableSpeedRamp: z.boolean().default(true),
+  }),
+});
+
+export type AdminSettings = z.infer&lt;typeof AdminSettingsSchema&gt;;</pre>
+        </div>
+      </div>
+
+      <div id="code-trends" class="code-panel">
+        <div class="code-shell">
+          <div class="code-bar"><span>src/app/api/trends/route.ts (Always Zero-Extra-Account IG + YT + India News)</span><button class="copy-btn">Copy</button></div>
+<pre>import { NextResponse } from "next/server";
+import { XMLParser } from "fast-xml-parser";
+import { GoogleGenAI } from "@google/genai";
+
+export const revalidate = 900;
+
+export async function GET() {
+  const parser = new XMLParser({ ignoreAttributes: false });
+
+  // 1. Zero-Account Public RSS Feeds (India Trends + English/Hindi/Kannada News)
+  const [trendsXml, newsEnXml, newsHiXml, newsKnXml] = await Promise.all([
+    fetch("https://trends.google.com/trending/rss?geo=IN").then((r) =&gt; r.text()),
+    fetch("https://news.google.com/rss?hl=en-IN&amp;gl=IN&amp;ceid=IN:en").then((r) =&gt; r.text()),
+    fetch("https://news.google.com/rss?hl=hi&amp;gl=IN&amp;ceid=IN:hi").then((r) =&gt; r.text()),
+    fetch("https://news.google.com/rss?hl=kn&amp;gl=IN&amp;ceid=IN:kn").then((r) =&gt; r.text()),
+  ]);
+
+  // 2. Gemini Search Grounding for Live IG Reels + YouTube Shorts India Viral Demand (Zero Extra Accounts)
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+  const viralPulse = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: `Search today's top trending Instagram Reels formats, trending hooks, and YouTube Shorts viral topics in India right now.
+Return JSON: { "viralFormats": string[], "hotTopics": string[], "recommendedHookStyles": string[] }`,
+    config: { tools: [{ googleSearch: {} }], responseMimeType: "application/json" },
+  });
+
+  const parseItems = (xml: string) =&gt;
+    (parser.parse(xml)?.rss?.channel?.item ?? []).slice(0, 10).map((i: any) =&gt; ({
+      title: i.title,
+      pubDate: i.pubDate,
+      traffic: i["ht:approx_traffic"] || undefined,
+    }));
+
+  return NextResponse.json({
+    googleTrendsIN: parseItems(trendsXml),
+    newsEN: parseItems(newsEnXml),
+    newsHI: parseItems(newsHiXml),
+    newsKN: parseItems(newsKnXml),
+    igYtDemand: JSON.parse(viralPulse.text!),
+  });
+}</pre>
+        </div>
+      </div>
+
+      <div id="code-script" class="code-panel">
+        <div class="code-shell">
+          <div class="code-bar"><span>src/app/api/script/route.ts (Injects Cinematic + IG/YT Algorithm Skills)</span><button class="copy-btn">Copy</button></div>
+<pre>import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
+
+export async function POST(req: Request) {
+  const { topic, settings, igYtDemand } = await req.json();
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+
+  const targetLang = settings.voiceProfile === "kannada_indic"
+    ? "Kannada (native Kannada script, conversational dramatic news tone)"
+    : "Hindi (Devanagari script, punchy dramatic Hinglish-friendly news tone)";
+
+  const prompt = `
+ROLE: Award-winning Indian Cinematic Trailer Director + Viral IG Reels &amp; YT Shorts Strategist.
+TOPIC: "${topic}"
+LIVE IG/YT VIRAL DEMAND: ${JSON.stringify(igYtDemand)}
+TARGET VOICE LANGUAGE: ${targetLang}
+CINEMATIC SETTINGS: LUT=${settings.cinematic.lutPreset}, Drama=${settings.cinematic.dramaContrast}%
+
+APPLY ALL 5 SKILLS:
+1. ALGORITHM HOOK (0-1.7s): Immediate pattern interrupt + wallet/emotion stakes for India.
+2. RETENTION &amp; DM SHARES: Change visual angle every 2.2-3.5s. End with a sentence that loops seamlessly back into line 1.
+3. HYPERREALISTIC IMAGERY: For 1-2 key scenes, write ultra-detailed Imagen/Google Flow prompts (85mm anamorphic lens, dramatic chiaroscuro rim light, volumetric fog, hyperrealistic skin/metal textures, 9:16).
+4. PROGRAMMATIC MOTION (80% scenes): Specify dynamic charts, dramatic breaking-news cards, India map zooms.
+5. DRAMATIC FOLEY: Assign riser/boom/whoosh/heartbeat SFX cues per scene.
+
+Return strictly valid ReelManifest JSON.`;
+
+  const res = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: prompt,
+    config: { tools: [{ googleSearch: {} }], responseMimeType: "application/json" },
+  });
+
+  return NextResponse.json(JSON.parse(res.text!));
+}</pre>
+        </div>
+      </div>
+
+      <div id="code-pipeline" class="code-panel">
+        <div class="code-shell">
+          <div class="code-bar"><span>worker/pipeline.py (Kokoro Hindi + Kannada MMS/Indic-Parler + Whisper + Librosa)</span><button class="copy-btn">Copy</button></div>
+<pre>import json, os, boto3, librosa, soundfile as sf
+from faster_whisper import WhisperModel
+
+manifest = json.load(open("manifest.json"))
+voice_profile = manifest["settings"]["voiceProfile"]
+script_text = manifest["voice"]["fullScript"]
+
+if voice_profile == "hindi_kokoro":
+    from kokoro_onnx import Kokoro
+    kokoro = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
+    samples, sr = kokoro.create(
+        script_text,
+        voice=manifest["settings"]["kokoroHindiVoice"], # hf_alpha / hm_omega
+        speed=1.08,
+        lang="hi",
+    )
+    sf.write("voice.wav", samples, sr)
+else:
+    # Kannada Route (Kokoro-82M lacks native Kannada -&gt; uses open-source Meta MMS or AI4Bharat Indic Parler-TTS)
+    import torch
+    if manifest["settings"]["kannadaEngine"] == "indic_parler_tts":
+        from parler_tts import ParlerTTSForConditionalGeneration
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained("ai4bharat/indic-parler-tts")
+        mdl = ParlerTTSForConditionalGeneration.from_pretrained("ai4bharat/indic-parler-tts")
+        desc = "A dramatic, clear studio narrator speaks in Kannada with crisp cinematic pacing."
+        out = mdl.generate(input_ids=tok(desc, return_tensors="pt").input_ids,
+                           prompt_input_ids=tok(script_text, return_tensors="pt").input_ids)
+        sf.write("voice.wav", out.cpu().numpy().squeeze(), mdl.config.sampling_rate)
+    else:
+        from transformers import VitsModel, VitsTokenizer
+        tok = VitsTokenizer.from_pretrained("facebook/mms-tts-kan")
+        mdl = VitsModel.from_pretrained("facebook/mms-tts-kan")
+        with torch.no_grad():
+            wav = mdl(**tok(script_text, return_tensors="pt")).waveform.squeeze().numpy()
+        sf.write("voice.wav", wav, mdl.config.sampling_rate)
+
+# Multilingual word timestamps (supports hi &amp; kn)
+whisper = WhisperModel("base", device="cpu", compute_type="int8")
+segments, _ = whisper.transcribe("voice.wav", word_timestamps=True)
+words = [{"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+         for seg in segments for w in (seg.words or [])]
+json.dump({"words": words}, open("captions.json", "w"))</pre>
+        </div>
+      </div>
+
+      <div id="code-cinema" class="code-panel">
+        <div class="code-shell">
+          <div class="code-bar"><span>worker/cinema_grade.sh (Applies Admin LUT, Film Grain, Vignette, 60fps &amp; Foley Ducking)</span><button class="copy-btn">Copy</button></div>
+<pre>#!/usr/bin/env bash
+set -euo pipefail
+
+# Read Admin cinematic sliders from manifest
+DRAMA="${DRAMA_CONTRAST:-1.14}"     # Mapped from 0-100 slider
+GRAIN="${FILM_GRAIN_STRENGTH:-12}"  # Mapped from 0-100 slider
+LUT_FILE="worker/luts/${LUT_PRESET:-teal_orange_thriller}.cube"
+
+# Cinematic Video Grade + Organic Grain + Elliptical Vignette + Sidechain Audio Ducking
+ffmpeg -y -i raw_render.mp4 -i voice.wav -i bgm.mp3 -i sfx_mix.wav \
+  -vf "lut3d=${LUT_FILE},eq=contrast=${DRAMA}:saturation=1.12,noise=alls=${GRAIN}:allf=t+u,vignette=PI/5" \
+  -filter_complex "[2:a]volume=0.36[bgm]; \
+                   [bgm][1:a]sidechaincompress=threshold=0.02:ratio=6:attack=35:release=320[ducked]; \
+                   [ducked][1:a][3:a]amix=inputs=3:weights='1 1.15 0.85':normalize=0[aout]" \
+  -map 0:v -map "[aout]" \
+  -c:v libx264 -profile:v high -level 4.2 -preset slow -crf 17 -pix_fmt yuv420p \
+  -c:a aac -b:a 192k -movflags +faststart final_cinematic_reel.mp4</pre>
+        </div>
+      </div>
+
+      <div id="code-hf" class="code-panel">
+        <div class="code-shell">
+          <div class="code-bar"><span>hf-space/app.py (Future Scope: Secondary Parallel Worker on Hugging Face Spaces)</span><button class="copy-btn">Copy</button></div>
+<pre>from fastapi import FastAPI, BackgroundTasks, Header, HTTPException
+import os, subprocess
+
+app = FastAPI()
+
+@app.post("/render")
+async def render_parallel(payload: dict, bg: BackgroundTasks, x_worker_secret: str = Header(...)):
+    if x_worker_secret != os.environ["WORKER_SECRET"]:
+        raise HTTPException(status_code=401)
+    # Runs same worker/pipeline.py + HyperFrames/Remotion + cinema_grade.sh on HF 16GB/ZeroGPU!
+    bg.add_task(subprocess.run, ["bash", "run_job.sh", payload["jobId"], payload["manifestKey"]], check=True)
+    return {"accepted": True, "engine": "hf-space-parallel", "jobId": payload["jobId"]}</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Main Top Tabs
+    document.querySelectorAll('.main-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.main-tab').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Admin Simulator State
+    const admState = {
+      videoEngine: 'hyperframes',
+      voiceProfile: 'hindi_kokoro',
+      executionTarget: 'gh_actions',
+      zeroExtraAccountMode: true,
+      cinematic: {
+        dramaContrast: 85,
+        filmGrain: 35,
+        beatShakeIntensity: 70,
+        lutPreset: 'teal_orange_thriller',
+        targetFps: 60
+      }
+    };
+    function renderJson() {
+      document.getElementById('json-preview').textContent = JSON.stringify(admState, null, 2);
+    }
+    document.querySelectorAll('#adm-engine .seg-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('#adm-engine .seg-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      admState.videoEngine = b.dataset.val;
+      renderJson();
+    }));
+    document.querySelectorAll('#adm-lang .seg-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('#adm-lang .seg-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      admState.voiceProfile = b.dataset.val;
+      renderJson();
+    }));
+    document.getElementById('adm-worker').addEventListener('change', e => { admState.executionTarget = e.target.value; renderJson(); });
+    document.getElementById('adm-lut').addEventListener('change', e => { admState.cinematic.lutPreset = e.target.value; renderJson(); });
+    [['rng-drama','lbl-drama','dramaContrast'], ['rng-grain','lbl-grain','filmGrain'], ['rng-shake','lbl-shake','beatShakeIntensity']].forEach(([r, l, k]) => {
+      document.getElementById(r).addEventListener('input', e => {
+        document.getElementById(l).textContent = `${e.target.value}%`;
+        admState.cinematic[k] = Number(e.target.value);
+        renderJson();
+      });
+    });
+    renderJson();
+
+    // Code Tabs & Copy
+    document.querySelectorAll('.code-tab').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('.code-tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.code-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('code-' + btn.dataset.code).classList.add('active');
+    }));
+    document.querySelectorAll('.copy-btn').forEach(btn => btn.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(btn.closest('.code-shell').querySelector('pre').textContent);
+      const o = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = o, 1400);
+    }));
+
+    // Progress Tabs & Checklist
+    const phasesData = [
+      {
+        id: 'p1',
+        title: 'Phase 1: R2 Vault, Admin Auth & Zero-Account Keys',
+        tasks: [
+          'Create Cloudflare R2 bucket (10 GB free, $0 egress) + upload CC0 BGM, Foley SFX & .cube Cinema LUTs to vault/.',
+          'Set ADMIN_PASSCODE + AUTH_SECRET + GEMINI_API_KEY (from $10/mo Google AI Pro credits) in Vercel Env.',
+          'Create GitHub repo + fine-grained GH_PAT (Actions Read/Write) and add R2 Secrets to GitHub.',
+          'Build /api/auth/login & /api/settings reading/writing config/admin-settings.json in R2.'
+        ]
+      },
+      {
+        id: 'p2',
+        title: 'Phase 2: Admin Control Panel & IG/YouTube Trend Brain',
+        tasks: [
+          'Build /admin UI with toggles: HyperFrames <-> Remotion, Kokoro Hindi <-> Kannada TTS, and Parallel Worker selector.',
+          'Add live Cinematic Sliders in /admin (Drama Contrast, Film Grain, Beat Shake, LUT Preset, 60fps toggle).',
+          'Build zero-extra-account /api/trends merging Google Trends IN, EN/HI/KN News RSS, and Gemini IG+YT viral demand search.',
+          'Build /api/script enforcing 6 Cinematic & Algorithm Skills + /api/imagen + R2 Flow Dropzone.'
+        ]
+      },
+      {
+        id: 'p3',
+        title: 'Phase 3: Dual Engines (HyperFrames + Remotion) & Bilingual TTS',
+        tasks: [
+          'Build worker/pipeline.py supporting Kokoro-82M Hindi (hf_alpha/hm_omega) + Kannada (MMS-TTS / Indic Parler-TTS).',
+          'Wire faster-whisper multilingual word timestamps + Noto Sans Devanagari & Noto Sans Kannada fonts.',
+          'Implement both HyperFrames (HTML/GSAP) AND Remotion (React) 1080x1920 cinematic templates switched via manifest flag.',
+          'Add worker/cinema_grade.sh (3D LUT, organic film grain, vignette, librosa beat sync, -14dB sidechain ducking).'
+        ]
+      },
+      {
+        id: 'p4',
+        title: 'Phase 4: Launch & Future Scope Parallel HF Spaces',
+        tasks: [
+          'Wire /api/dispatch + /api/status/[jobId] live progress polling & 1-click MP4 download on mobile/desktop.',
+          'Test end-to-end Hindi & Kannada dramatic reels in both HyperFrames and Remotion modes.',
+          'Package worker into hf-space/Dockerfile + app.py (2 vCPU / 16 GB RAM + ZeroGPU for Indic-Parler Kannada).',
+          'Enable Parallel Fan-Out in /api/dispatch to run GitHub Actions + Hugging Face Spaces simultaneously.'
+        ]
+      }
+    ];
+
+    const STORE_KEY = 'combo2-v2-progress';
+    const doneMap = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    let activePTab = 'all';
+
+    function renderProgress() {
+      const total = phasesData.reduce((s, p) => s + p.tasks.length, 0);
+      const done = Object.values(doneMap).filter(Boolean).length;
+      document.getElementById('prog-text').textContent = `${done} / ${total} Tasks Done`;
+      document.getElementById('prog-fill').style.width = `${Math.round((done / total) * 100)}%`;
+
+      const list = document.getElementById('progress-list');
+      list.innerHTML = '';
+      phasesData
+        .filter(ph => activePTab === 'all' || ph.id === activePTab)
+        .forEach(ph => {
+          const phDone = ph.tasks.filter((_, idx) => doneMap[`${ph.id}-${idx}`]).length;
+          const card = document.createElement('div');
+          card.className = 'phase-card';
+          card.innerHTML = `<div class="phase-head"><h3 style="margin:0;">${ph.title}</h3><span class="pill emerald">${phDone} / ${ph.tasks.length}</span></div>`;
+          ph.tasks.forEach((txt, idx) => {
+            const key = `${ph.id}-${idx}`;
+            const row = document.createElement('label');
+            row.className = `check-row ${doneMap[key] ? 'done' : ''}`;
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = !!doneMap[key];
+            cb.addEventListener('change', () => {
+              doneMap[key] = cb.checked;
+              localStorage.setItem(STORE_KEY, JSON.stringify(doneMap));
+              renderProgress();
+            });
+            const span = document.createElement('span');
+            span.textContent = txt;
+            row.appendChild(cb);
+            row.appendChild(span);
+            card.appendChild(row);
+          });
+          list.appendChild(card);
+        });
+    }
+
+    document.querySelectorAll('.prog-tab').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('.prog-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activePTab = btn.dataset.ptab;
+      renderProgress();
+    }));
+    renderProgress();
+  </script>
+</body>
+</html>

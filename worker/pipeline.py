@@ -1,0 +1,310 @@
+import json
+import math
+import os
+import urllib.request
+from pathlib import Path
+
+import boto3
+import librosa
+import numpy as np
+import soundfile as sf
+from faster_whisper import WhisperModel
+
+ROOT = Path(__file__).resolve().parent
+CACHE = ROOT / ".cache"
+ASSETS = ROOT / "assets"
+LUTS = ROOT / "luts"
+CACHE.mkdir(parents=True, exist_ok=True)
+ASSETS.mkdir(parents=True, exist_ok=True)
+LUTS.mkdir(parents=True, exist_ok=True)
+
+BUCKET = os.environ["R2_BUCKET"]
+JOB_ID = os.environ["JOB_ID"]
+MANIFEST_KEY = os.environ["MANIFEST_KEY"]
+
+r2 = boto3.client(
+    "s3",
+    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+)
+
+
+def update_status(stage: str, progress: int, message: str = "") -> None:
+    payload = {
+        "jobId": JOB_ID,
+        "stage": stage,
+        "progress": progress,
+        "message": message,
+    }
+    r2.put_object(
+        Bucket=BUCKET,
+        Key=f"jobs/{JOB_ID}/status.json",
+        Body=json.dumps(payload),
+        ContentType="application/json",
+    )
+
+
+def ensure_file(url: str, dest: Path) -> Path:
+    if not dest.exists():
+        print(f"Downloading {url} -> {dest}")
+        urllib.request.urlretrieve(url, dest)
+    return dest
+
+
+def generate_cube_luts() -> None:
+    """Create 4 deterministic 17x17x17 3D .cube LUTs for FFmpeg cinema grading."""
+    presets = {
+        "teal_orange_thriller": lambda r, g, b: (
+            min(1.0, r * 1.08 + (1 - b) * 0.04),
+            g * 0.99,
+            min(1.0, b * 1.06 + (1 - r) * 0.07),
+        ),
+        "noir_breaking": lambda r, g, b: (
+            min(1.0, (r * 0.92 + (r - 0.5) * 0.14)),
+            max(0.0, g * 0.78),
+            max(0.0, b * 0.80),
+        ),
+        "golden_documentary": lambda r, g, b: (
+            min(1.0, r * 1.09 + 0.02),
+            min(1.0, g * 1.03 + 0.01),
+            max(0.0, b * 0.91),
+        ),
+        "clean_tech": lambda r, g, b: (
+            max(0.0, r * 0.96),
+            min(1.0, g * 1.02),
+            min(1.0, b * 1.08 + 0.02),
+        ),
+    }
+    size = 17
+    for name, fn in presets.items():
+        path = LUTS / f"{name}.cube"
+        if path.exists():
+            continue
+        lines = [f"TITLE \"{name}\"", f"LUT_3D_SIZE {size}", "DOMAIN_MIN 0.0 0.0 0.0", "DOMAIN_MAX 1.0 1.0 1.0"]
+        for bi in range(size):
+            for gi in range(size):
+                for ri in range(size):
+                    r, g, b = ri / (size - 1), gi / (size - 1), bi / (size - 1)
+                    nr, ng, nb = fn(r, g, b)
+                    lines.append(f"{nr:.5f} {ng:.5f} {nb:.5f}")
+        path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def synthesize_thriller_bed(duration_sec: float, bpm: int, sr: int = 24000) -> list[float]:
+    """Synthesize a dramatic dark cinematic thriller beat bed with sub-bass & kicks."""
+    total_samples = int(duration_sec * sr)
+    t = np.linspace(0, duration_sec, total_samples, endpoint=False)
+    beat_period = 60.0 / bpm
+    beats = [round(i * beat_period, 3) for i in range(int(duration_sec / beat_period) + 2)]
+
+    # Dark sub drone (D1 = 36.7 Hz + A1 = 55 Hz)
+    drone = 0.18 * np.sin(2 * np.pi * 36.71 * t) + 0.10 * np.sin(2 * np.pi * 55.0 * t)
+    # Slow atmospheric tension swell
+    swell = 0.05 * np.sin(2 * np.pi * 110.0 * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 0.25 * t))
+    audio = drone + swell
+
+    kick_len = int(0.28 * sr)
+    kt = np.linspace(0, 0.28, kick_len, endpoint=False)
+    kick_freq = 115.0 * np.exp(-kt * 16.0) + 42.0
+    kick_wave = 0.55 * np.sin(2 * np.pi * np.cumsum(kick_freq) / sr) * np.exp(-kt * 11.0)
+
+    hat_len = int(0.05 * sr)
+    ht = np.linspace(0, 0.05, hat_len, endpoint=False)
+    rng = np.random.default_rng(42)
+    hat_wave = 0.09 * rng.standard_normal(hat_len) * np.exp(-ht * 65.0)
+
+    for idx, b in enumerate(beats):
+        pos = int(b * sr)
+        if pos + kick_len < total_samples:
+            audio[pos : pos + kick_len] += kick_wave
+        half_pos = pos + int(0.5 * beat_period * sr)
+        if half_pos + hat_len < total_samples:
+            audio[half_pos : half_pos + hat_len] += hat_wave
+        if idx % 4 == 0 and pos + hat_len < total_samples:
+            audio[pos : pos + hat_len] += hat_wave * 1.4
+
+    audio = np.clip(audio, -0.95, 0.95).astype(np.float32)
+    sf.write(str(ROOT / "bgm.wav"), audio, sr)
+    return beats
+
+
+def synthesize_sfx_cue(cue: str, sr: int = 24000) -> np.ndarray:
+    rng = np.random.default_rng(7)
+    if cue == "boom":
+        t = np.linspace(0, 0.9, int(0.9 * sr), endpoint=False)
+        freq = 95 * np.exp(-t * 6) + 34
+        return (0.75 * np.sin(2 * np.pi * np.cumsum(freq) / sr) * np.exp(-t * 3.2)).astype(np.float32)
+    if cue == "whoosh":
+        t = np.linspace(0, 0.45, int(0.45 * sr), endpoint=False)
+        env = np.sin(np.pi * t / 0.45) ** 2
+        noise = rng.standard_normal(len(t))
+        return (0.35 * noise * env).astype(np.float32)
+    if cue == "riser":
+        t = np.linspace(0, 0.85, int(0.85 * sr), endpoint=False)
+        freq = np.linspace(90, 620, len(t))
+        return (0.28 * np.sin(2 * np.pi * np.cumsum(freq) / sr) * (t / 0.85)).astype(np.float32)
+    if cue == "pop":
+        t = np.linspace(0, 0.12, int(0.12 * sr), endpoint=False)
+        return (0.45 * np.sin(2 * np.pi * (420 * np.exp(-t * 18)) * t) * np.exp(-t * 25)).astype(np.float32)
+    if cue == "shutter":
+        t = np.linspace(0, 0.14, int(0.14 * sr), endpoint=False)
+        return (0.40 * rng.standard_normal(len(t)) * np.exp(-t * 42)).astype(np.float32)
+    if cue == "heartbeat":
+        t = np.linspace(0, 0.5, int(0.5 * sr), endpoint=False)
+        p1 = np.exp(-((t - 0.08) ** 2) / 0.0008)
+        p2 = 0.7 * np.exp(-((t - 0.24) ** 2) / 0.0008)
+        return (0.55 * np.sin(2 * np.pi * 52 * t) * (p1 + p2)).astype(np.float32)
+    return np.zeros(1, dtype=np.float32)
+
+
+def main() -> None:
+    update_status("downloading", 15, "Downloading manifest & generating cinema LUTs...")
+    generate_cube_luts()
+    r2.download_file(BUCKET, MANIFEST_KEY, str(ROOT / "manifest.json"))
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    settings = manifest["settings"]
+
+    # Download any Imagen stills or Google Flow clips staged in R2
+    asset_keys = manifest.get("assetKeys", {})
+    local_assets = {"imagen": {}, "flow": {}}
+    for sc_id, key in asset_keys.get("imagenStills", {}).items():
+        dest = ASSETS / f"imagen_{sc_id}.png"
+        r2.download_file(BUCKET, key, str(dest))
+        local_assets["imagen"][sc_id] = str(dest)
+    for sc_id, key in asset_keys.get("flowClips", {}).items():
+        dest = ASSETS / f"flow_{sc_id}.mp4"
+        r2.download_file(BUCKET, key, str(dest))
+        local_assets["flow"][sc_id] = str(dest)
+
+    # 1. TTS Synthesis (Kokoro Hindi OR Open-Source Kannada)
+    update_status("tts", 32, f"Synthesizing voice ({settings['voiceProfile']})...")
+    script_text = manifest["voice"]["fullScript"]
+    speed = float(manifest["voice"].get("speakingSpeed", 1.08))
+    voice_path = ROOT / "voice.wav"
+
+    if settings["voiceProfile"] == "hindi_kokoro":
+        from kokoro_onnx import Kokoro
+
+        model_path = ensure_file(
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
+            CACHE / "kokoro-v1.0.onnx",
+        )
+        voices_path = ensure_file(
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+            CACHE / "voices-v1.0.bin",
+        )
+        kokoro = Kokoro(str(model_path), str(voices_path))
+        samples, sr = kokoro.create(
+            script_text,
+            voice=settings.get("kokoroHindiVoice", "hm_omega"),
+            speed=speed,
+            lang="hi",
+        )
+        sf.write(str(voice_path), samples, sr)
+    else:
+        import torch
+
+        if settings.get("kannadaEngine") == "indic_parler_tts":
+            from parler_tts import ParlerTTSForConditionalGeneration
+            from transformers import AutoTokenizer
+
+            model_id = "ai4bharat/indic-parler-tts"
+            device = "cuda:0" if torch.cuda.is_available() else "cpu"
+            tok = AutoTokenizer.from_pretrained(model_id)
+            mdl = ParlerTTSForConditionalGeneration.from_pretrained(model_id).to(device)
+            desc = "A dramatic, clear Indian studio narrator speaks in Kannada with crisp cinematic energy."
+            prompt_ids = tok(desc, return_tensors="pt").input_ids.to(device)
+            text_ids = tok(script_text, return_tensors="pt").input_ids.to(device)
+            out = mdl.generate(input_ids=prompt_ids, prompt_input_ids=text_ids)
+            sf.write(str(voice_path), out.cpu().numpy().squeeze(), mdl.config.sampling_rate)
+        else:
+            from transformers import VitsModel, VitsTokenizer
+
+            model_id = "facebook/mms-tts-kan"
+            tok = VitsTokenizer.from_pretrained(model_id)
+            mdl = VitsModel.from_pretrained(model_id)
+            with torch.no_grad():
+                wav = mdl(**tok(script_text, return_tensors="pt")).waveform.squeeze().numpy()
+            sf.write(str(voice_path), wav, mdl.config.sampling_rate)
+
+    voice_info = sf.info(str(voice_path))
+    voice_duration = float(voice_info.duration)
+
+    # 2. Word-level timestamps via faster-whisper
+    update_status("captions", 50, "Aligning word-level karaoke captions...")
+    whisper = WhisperModel("base", device="cpu", compute_type="int8")
+    lang_code = "kn" if settings["voiceProfile"] == "kannada_indic" else "hi"
+    segments, _ = whisper.transcribe(str(voice_path), word_timestamps=True, language=lang_code)
+    words = [
+        {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+        for seg in segments
+        for w in (seg.words or [])
+        if w.word.strip()
+    ]
+
+    # 3. Audio & Beat Grid Sync
+    update_status("beat_sync", 64, "Detecting beat grid & snapping scene cuts...")
+    audio_cfg = manifest["audio"]
+    target_bpm = int(audio_cfg.get("targetBpm", 128))
+    total_dur = max(voice_duration + 0.8, 12.0)
+
+    if audio_cfg["mode"] == "custom_r2_mp3" and audio_cfg.get("trackKey"):
+        r2.download_file(BUCKET, audio_cfg["trackKey"], str(ROOT / "bgm.mp3"))
+        y, b_sr = librosa.load(str(ROOT / "bgm.mp3"), sr=22050, duration=total_dur)
+        _, frames = librosa.beat.beat_track(y=y, sr=b_sr)
+        beats = [round(float(x), 3) for x in librosa.frames_to_time(frames, sr=b_sr)]
+    elif audio_cfg["mode"] == "ig_native_bpm_sync":
+        beats = [round(i * (60.0 / target_bpm), 3) for i in range(int(total_dur * 3) + 10)]
+    else:
+        beats = synthesize_thriller_bed(total_dur, target_bpm)
+
+    if not beats:
+        beats = [round(i * (60.0 / target_bpm), 3) for i in range(int(total_dur * 3) + 10)]
+
+    # Snap scenes to beat grid while stretching cleanly to match voiceDuration
+    scenes = manifest["scenes"]
+    raw_sum = sum(s["targetDurationSec"] for s in scenes) or total_dur
+    scale_factor = total_dur / raw_sum
+    cursor = 0.0
+    sfx_sr = 24000
+    sfx_mix = np.zeros(int((total_dur + 1.0) * sfx_sr), dtype=np.float32)
+
+    for idx, sc in enumerate(scenes):
+        scaled = sc["targetDurationSec"] * scale_factor
+        if idx == len(scenes) - 1:
+            end_sec = total_dur
+        else:
+            raw_end = cursor + scaled
+            snapped = min(beats, key=lambda b: abs(b - raw_end))
+            end_sec = max(cursor + 1.6, min(total_dur - 1.2, snapped))
+        sc["startSec"] = round(cursor, 3)
+        sc["endSec"] = round(end_sec, 3)
+
+        cue = sc.get("sfxCue", "whoosh")
+        if cue and cue != "none":
+            wave = synthesize_sfx_cue(cue, sfx_sr)
+            pos = int(cursor * sfx_sr)
+            end_pos = min(len(sfx_mix), pos + len(wave))
+            sfx_mix[pos:end_pos] += wave[: end_pos - pos]
+        cursor = end_sec
+
+    sf.write(str(ROOT / "sfx_mix.wav"), np.clip(sfx_mix, -0.95, 0.95), sfx_sr)
+
+    render_props = {
+        "jobId": JOB_ID,
+        "durationSec": round(total_dur, 3),
+        "fps": int(settings["cinematic"].get("targetFps", 60)),
+        "manifest": manifest,
+        "words": words,
+        "beats": beats,
+        "localAssets": local_assets,
+    }
+    (ROOT / "render_props.json").write_text(
+        json.dumps(render_props, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    update_status("rendering", 75, f"Rendering 1080x1920 frames via {settings['videoEngine']}...")
+
+
+if __name__ == "__main__":
+    main()

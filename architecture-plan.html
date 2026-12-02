@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>100% Cloud India News &amp; IG Trends Reel Factory — Architecture Plan</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #121826;
+      --surface-2: #192234;
+      --border: #263147;
+      --text: #e6edf7;
+      --muted: #93a4bf;
+      --primary: #6366f1;
+      --primary-soft: rgba(99, 102, 241, 0.14);
+      --accent: #22d3ee;
+      --success: #10b981;
+      --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b;
+      --warning-soft: rgba(245, 158, 11, 0.14);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.14);
+      --code-bg: #080b12;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .container { max-width: 1220px; margin: 0 auto; padding: 24px 16px 64px; }
+    header {
+      background: linear-gradient(135deg, rgba(99,102,241,0.18), rgba(34,211,238,0.09));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 600; padding: 4px 10px;
+      border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text);
+    }
+    .badge.ok { border-color: rgba(16,185,129,0.45); background: var(--success-soft); color: var(--success); }
+    .badge.warn { border-color: rgba(245,158,11,0.45); background: var(--warning-soft); color: var(--warning); }
+    .badge.info { border-color: rgba(99,102,241,0.45); background: var(--primary-soft); color: #a5b4fc; }
+    h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px; font-size: 19px; letter-spacing: -0.01em; }
+    h3 { margin: 0 0 8px; font-size: 15px; }
+    p { margin: 0 0 10px; color: var(--muted); }
+    .strong { color: var(--text); font-weight: 600; }
+
+    .tabs {
+      display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px;
+      margin-bottom: 20px; border-bottom: 1px solid var(--border); scrollbar-width: thin;
+    }
+    .tab-btn {
+      white-space: nowrap; padding: 9px 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: fadeIn 0.2s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .grid { display: grid; gap: 16px; }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 18px;
+    }
+    .card.highlight { border-color: var(--primary); box-shadow: 0 0 0 1px rgba(99,102,241,0.28); }
+    .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+    .pill {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 8px;
+      border-radius: 6px; text-transform: uppercase; letter-spacing: 0.04em; margin-top: 4px;
+    }
+    .pill.best { background: var(--success-soft); color: var(--success); }
+    .pill.hybrid { background: var(--primary-soft); color: #a5b4fc; }
+    .pill.warn { background: var(--warning-soft); color: var(--warning); }
+    .pill.bad { background: var(--danger-soft); color: var(--danger); }
+
+    ul.clean { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    ul.clean li { margin-bottom: 6px; }
+    ul.clean li strong { color: var(--text); }
+
+    .callout {
+      border-radius: 12px; padding: 14px 16px; border: 1px solid var(--border);
+      margin-bottom: 16px; background: var(--surface-2);
+    }
+    .callout.warn { border-left: 4px solid var(--warning); }
+    .callout.ok { border-left: 4px solid var(--success); }
+    .callout.danger { border-left: 4px solid var(--danger); }
+    .callout.info { border-left: 4px solid var(--accent); }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 13px; }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-2); color: var(--text); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--muted); }
+    td strong { color: var(--text); }
+
+    pre {
+      background: var(--code-bg); color: #dbeafe; border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px; overflow-x: auto;
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace; font-size: 12.5px; line-height: 1.5; margin: 10px 0 0;
+    }
+    code {
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+      background: var(--surface-2); padding: 2px 6px; border-radius: 5px; font-size: 12px; color: #a5b4fc;
+    }
+
+    .flow-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin: 14px 0; }
+    .flow-node {
+      flex: 1 1 155px; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px;
+    }
+    .flow-node .step-num { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; margin-bottom: 4px; }
+    .flow-node .title { font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .flow-node .sub { font-size: 12px; color: var(--muted); }
+
+    .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+    .slider-group { margin-bottom: 14px; }
+    .slider-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    select {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px;
+    }
+    .metric-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+    .metric-val { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .progress-bar { height: 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--success), var(--primary)); transition: width 0.2s ease; }
+
+    .phase-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+    .check-item { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); cursor: pointer; }
+    .check-item:last-child { border-bottom: none; }
+    .check-item input { margin-top: 3px; accent-color: var(--success); width: 16px; height: 16px; }
+    .check-item.done span { text-decoration: line-through; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge ok">100% Non-Local Cloud Only</span>
+        <span class="badge ok">Vercel Free (Deploy Only)</span>
+        <span class="badge info">Google AI Pro ($10/mo GCP/API + 1,000 Flow)</span>
+        <span class="badge warn">News + Live Instagram Demand Fusion</span>
+      </div>
+      <h1>100% Cloud Reel Factory: India News &times; What Instagram Wants Right Now</h1>
+      <p>
+        Zero local setup, zero local CLI, zero dependency on your device's CPU/GPU. Tap <strong>Generate</strong> from any phone or browser:
+        the cloud pulls <strong>Indian trending news + real-time Instagram viral formats/audio trends</strong>, scripts for IG's algorithm
+        (Sends/DM Shares + Watch Time + Seamless Loops), synthesizes voice + captions + beat-synced FFmpeg/Remotion/HyperFrames video on free cloud compute,
+        and gives you a direct <strong>MP4 download link</strong>.
+      </p>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="ig-brain">1. News &times; Instagram Demand</button>
+      <button class="tab-btn" data-tab="cloud-combos">2. Non-Local Cloud Combinations</button>
+      <button class="tab-btn" data-tab="google-credits">3. Google AI Pro, Cloud Run &amp; Flow</button>
+      <button class="tab-btn" data-tab="other-options">4. Other Cloud &amp; TTS Options</button>
+      <button class="tab-btn" data-tab="audio-sync">5. IG Audio &amp; Beat Sync</button>
+      <button class="tab-btn" data-tab="roadmap">6. Cloud Build Roadmap</button>
+    </nav>
+
+    <!-- TAB 1: NEWS x INSTAGRAM DEMAND -->
+    <section id="ig-brain" class="tab-panel active">
+      <div class="callout info">
+        <strong>Why News Alone Fails on Instagram:</strong> Raw headlines get low reach on Reels. To go viral right now, every Indian news story must be fused with
+        <strong>what Instagram's algorithm &amp; Indian audience currently reward</strong> (trending audio/hooks, DM-shareable angles, 1.7s pattern interrupts, and seamless loops).
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card highlight">
+          <div class="card-header">
+            <div>
+              <h3>Signal A: Real-Time Indian News Pulse</h3>
+              <span class="pill best">100% Free Cloud APIs</span>
+            </div>
+          </div>
+          <ul class="clean">
+            <li><strong>Google Trends India RSS:</strong> <code>trends.google.com/trending/rss?geo=IN</code> (live search spikes across India).</li>
+            <li><strong>Google News India Feeds:</strong> Top Stories, Business/Tech, Cricket/Sports, Entertainment RSS.</li>
+            <li><strong>YouTube India Trending:</strong> YouTube Data API v3 (<code>chart=mostPopular&amp;regionCode=IN</code>, 10k free units/day) to catch fast-rising creator/podcast topics.</li>
+            <li><strong>Gemini + Google Search Grounding:</strong> Verifies exact numbers, dates, and multi-source Indian facts before scripting.</li>
+          </ul>
+        </div>
+
+        <div class="card highlight">
+          <div class="card-header">
+            <div>
+              <h3>Signal B: What Instagram Needs Right Now</h3>
+              <span class="pill hybrid">Live IG Viral Radar</span>
+            </div>
+          </div>
+          <ul class="clean">
+            <li><strong>Live IG Trending Sounds &amp; Formats (Cloud):</strong>
+              <ul>
+                <li><strong>Official Meta Graph API:</strong> <code>GET /ig_audio</code> (omitting search query returns trending audio metadata for Business/Creator accounts).</li>
+                <li><strong>Cloud Apify Actors ($5/mo free tier):</strong> <code>memo23/instagram-trending-sounds-scraper</code> + <em>Reels-by-Audio</em> endpoint to inspect top-performing Indian Reels captions, hook templates, and pacing right now.</li>
+                <li><strong>Gemini Search Grounding:</strong> Queries current weekly IG Reels India hook trends, meme templates, and viral storytelling formats.</li>
+              </ul>
+            </li>
+            <li><strong>Mosseri Algorithm Scoring Filter:</strong> Gemini scores candidate stories 1&ndash;10 on <strong>DM Shareability ("Sends per Reach")</strong>, <strong>Wallet/Life Impact</strong>, and <strong>Curiosity Gap</strong>, picking topics IG is actively pushing today!</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h3>How the Cloud AI Fuses "Indian News + What IG Needs" Into Every Reel</h3>
+        <div class="flow-row">
+          <div class="flow-node">
+            <div class="step-num">0.0s &ndash; 1.8s</div>
+            <div class="title">Pattern Interrupt Hook</div>
+            <div class="sub">Contrarian stat or shocking visual ("RBI just banned X..." / "Why every Indian student..."), synced to beat 1.</div>
+          </div>
+          <div class="flow-node">
+            <div class="step-num">1.8s &ndash; 15s</div>
+            <div class="title">Relatable Stakes</div>
+            <div class="sub">Translates dry policy/tech news into personal impact (UPI, jobs, cricket, phones, taxes).</div>
+          </div>
+          <div class="flow-node">
+            <div class="step-num">15s &ndash; 32s</div>
+            <div class="title">Visual Variety (2s Cuts)</div>
+            <div class="sub">Programmatic charts, India map zoom, animated news cutouts + 1 Imagen/Flow hero clip.</div>
+          </div>
+          <div class="flow-node">
+            <div class="step-num">32s &ndash; 38s</div>
+            <div class="title">DM-Send CTA + Loop</div>
+            <div class="sub">"Send this to a friend who..." + final sentence syntactically loops back into the opening word!</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: NON-LOCAL CLOUD COMBINATIONS -->
+    <section id="cloud-combos" class="tab-panel">
+      <div class="callout warn">
+        <strong>Rule: Zero Local Execution + Vercel Deployment-Only:</strong> Vercel Hobby functions (1024 MB RAM / 250 MB bundle / 300s cap) cannot run headless Chrome + FFmpeg + Kokoro.
+        So Vercel hosts the Next.js frontend &amp; API orchestrator, while heavy rendering runs on <strong>100% remote, free-tier cloud workers</strong> and stores the MP4 in <strong>free cloud object storage</strong> for instant download on any device.
+      </div>
+
+      <div class="grid grid-2">
+        <!-- Cloud Combo 1 -->
+        <div class="card highlight">
+          <div class="card-header">
+            <div>
+              <h3>Cloud Combo 1: Vercel UI + Google Cloud Run + R2/GCS</h3>
+              <span class="pill best">Best Fit for Your Google AI Pro Plan</span>
+            </div>
+          </div>
+          <p>Uses your <strong>Google AI Pro $10/month Google Cloud credits</strong> + Cloud Run's <strong>Always Free tier</strong> (180k vCPU-sec + 360k GiB-sec/mo in <code>us-central1</code>/<code>east1</code>/<code>west1</code>).</p>
+          <ul class="clean">
+            <li><strong>Option 1A (Official Remotion):</strong> <code>@remotion/cloudrun</code> (<code>renderMediaOnCloudrun()</code>) called straight from Vercel Next.js API!</li>
+            <li><strong>Option 1B (HyperFrames Docker):</strong> Deploy one Cloud Run container with <strong>HyperFrames (Apache 2.0) + Chromium + FFmpeg + Python Kokoro-ONNX + faster-whisper</strong> (up to 8 vCPU / 32 GB RAM, scales to $0 when idle).</li>
+            <li><strong>Storage/Download:</strong> Saves final MP4 to <strong>Cloudflare R2</strong> (10 GB free, <strong>$0 egress forever</strong>) or GCS bucket, returning a 1-click download URL.</li>
+          </ul>
+        </div>
+
+        <!-- Cloud Combo 2 -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Cloud Combo 2: Vercel UI + GitHub Actions Cloud Worker</h3>
+              <span class="pill hybrid">Zero Credit Card / Pure Free</span>
+            </div>
+          </div>
+          <p>Next.js on Vercel triggers a GitHub workflow via REST API (<code>workflow_dispatch</code>). GitHub's cloud Ubuntu runner does all rendering completely off your devices.</p>
+          <ul class="clean">
+            <li><strong>Free Compute:</strong> <strong>Unlimited mins</strong> on public repos (<strong>4 vCPU, 16 GB RAM</strong>) or <strong>2,000 mins/mo</strong> on private repos (2 vCPU, 8 GB RAM).</li>
+            <li><strong>Engine:</strong> HeyGen <strong>HyperFrames</strong> or Node <strong>Remotion</strong> + native C++ <strong>FFmpeg</strong> + Python <code>kokoro-onnx</code> + <code>faster-whisper</code>.</li>
+            <li><strong>Storage/Download:</strong> Uploads MP4 to <strong>Cloudflare R2</strong> (or GitHub Release Asset) &rarr; Vercel UI polls status and serves the download link.</li>
+            <li><strong>Latency:</strong> ~45&ndash;90 seconds per reel in the cloud.</li>
+          </ul>
+        </div>
+
+        <!-- Cloud Combo 3 -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Cloud Combo 3: Vercel UI + Modal.com ($30/mo Free Credits)</h3>
+              <span class="pill ok">Fastest Serverless Cloud GPU/CPU</span>
+            </div>
+          </div>
+          <p>Modal gives <strong>$30/month recurring free Starter credits</strong> with sub-2-second cold-start Python/Docker containers and optional T4/L4 GPUs.</p>
+          <ul class="clean">
+            <li><strong>Speed:</strong> Cloud GPU synthesizes Kokoro + Whisper alignment in ~1.5s, renders HyperFrames/Remotion + FFmpeg in ~10&ndash;15s.</li>
+            <li><strong>Integration:</strong> Expose a Modal HTTPS web endpoint; Vercel Next.js calls it with the Reel JSON and gets back the Cloudflare R2 MP4 URL.</li>
+          </ul>
+        </div>
+
+        <!-- Cloud Combo 4 -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Cloud Combo 4: Vercel UI + Hugging Face Spaces Docker</h3>
+              <span class="pill warn">No-Billing-Card 16 GB Cloud Container</span>
+            </div>
+          </div>
+          <p>Host a free <strong>Hugging Face Space</strong> (Docker SDK: <strong>2 vCPU, 16 GB RAM, 50 GB disk, $0</strong>; plus shared ZeroGPU for qualifying accounts).</p>
+          <ul class="clean">
+            <li><strong>Stack:</strong> FastAPI microservice running <code>kokoro-onnx</code> + <code>faster-whisper</code> + HyperFrames/Remotion + FFmpeg.</li>
+            <li><strong>Tradeoff:</strong> Sleeps after 48h inactivity (takes ~30s to wake on first request); ideal for personal daily reel generation.</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2 style="margin-top:22px;">100% Cloud-Only Pipeline (Zero Local Compute)</h2>
+      <div class="flow-row">
+        <div class="flow-node">
+          <div class="step-num">1. Vercel API</div>
+          <div class="title">Dual Trend Radar</div>
+          <div class="sub">Google Trends IN + News IN + IG Audio/Apify Trends</div>
+        </div>
+        <div class="flow-node">
+          <div class="step-num">2. Gemini API</div>
+          <div class="title">IG-Tuned Script</div>
+          <div class="sub">Search Grounding + Hook/Loop JSON + Imagen/Veo prompts</div>
+        </div>
+        <div class="flow-node">
+          <div class="step-num">3. Cloud Worker</div>
+          <div class="title">Kokoro + Whisper</div>
+          <div class="sub">Cloud Run / Modal / GH Actions generates WAV + word timings</div>
+        </div>
+        <div class="flow-node">
+          <div class="step-num">4. Cloud Render</div>
+          <div class="title">HyperFrames / Remotion</div>
+          <div class="sub">Headless Chrome + native FFmpeg beat-sync &amp; -14dB ducking</div>
+        </div>
+        <div class="flow-node">
+          <div class="step-num">5. Cloudflare R2</div>
+          <div class="title">MP4 Download</div>
+          <div class="sub">10 GB free, $0 egress &rarr; download on phone or desktop</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GOOGLE AI PRO, CLOUD RUN & FLOW -->
+    <section id="google-credits" class="tab-panel">
+      <div class="callout ok">
+        <strong>Maximize Google AI Pro Without Anything Local:</strong> Your <strong>$10/mo Google Cloud credits</strong> don't just pay for Gemini API &mdash; they are valid on <strong>first-party GCP services like Google Cloud Run &amp; Cloud Text-to-Speech</strong>! Meanwhile, Flow stays a browser-based cloud app.
+      </div>
+
+      <div class="grid grid-2" style="margin-bottom:18px;">
+        <div class="card">
+          <div class="card-header">
+            <h3>Pool 1: $10/mo Google Cloud / AI Studio Credits</h3>
+            <span class="pill best">Covers AI + Cloud Run + GCS</span>
+          </div>
+          <ul class="clean">
+            <li><strong>Gemini Flash/Pro (`@google/genai`):</strong> News verification (`googleSearch` grounding) + IG viral script JSON (~$0.008/reel on Flash; also has Free Tier).</li>
+            <li><strong>Imagen API:</strong> 1&ndash;2 focal stills per reel (~$0.07/img) &mdash; remaining 85% visuals are programmatic charts/cards/maps.</li>
+            <li><strong>Veo 3.1 API:</strong> ~$0.10/sec for occasional 3s API hooks when not using Flow UI.</li>
+            <li><strong>Google Cloud Run (`us-central1`):</strong> Always Free tier (180k vCPU-sec + 360k GiB-sec/mo) + overages covered by your $10/mo credit!</li>
+            <li><strong>Google Cloud TTS (`en-IN` / `hi-IN`):</strong> 1M chars/month free for Neural2 &amp; Chirp 3: HD Indian English voices!</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Pool 2: 1,000/mo Google Flow Credits (Cloud Web UI)</h3>
+            <span class="pill warn">No Official API &mdash; Cloud Dropzone Flow</span>
+          </div>
+          <ul class="clean">
+            <li><strong>Zero Local Needed:</strong> Google Flow runs entirely in Google's cloud web UI (`labs.google` / Flow studio) &mdash; works even from mobile Chrome!</li>
+            <li><strong>Cloud-to-Cloud Handoff:</strong> When Gemini marks a scene as <em>Hero Video Recommended</em>, Vercel UI shows a 1-click <strong>Copy Flow Prompt</strong> button.</li>
+            <li>You generate the 4&ndash;5s Veo clip in Flow (using your 1,000 monthly credits), upload it directly from your browser into <strong>Cloudflare R2</strong> (presigned upload URL), and Cloud Run/GH Actions auto-splices + beat-syncs it!</li>
+            <li><em>Skip Flow?</em> Toggle <strong>"Fully Automated Mode"</strong> and use programmatic animations + Imagen API + optional Veo API automatically.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Calculator -->
+      <div class="card">
+        <h2>Interactive Monthly Cloud Budget Simulator ($10/mo Google AI Pro Credit)</h2>
+        <div class="calc-grid" style="margin-top:14px;">
+          <div>
+            <div class="slider-group">
+              <div class="slider-label"><span>Reels generated per month</span><strong id="v-reels">30 reels</strong></div>
+              <input type="range" id="s-reels" min="5" max="120" value="30" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-label"><span>Imagen stills per reel (rest = programmatic)</span><strong id="v-imgs">2 images</strong></div>
+              <input type="range" id="s-imgs" min="0" max="6" value="2" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-label"><span>% of reels using 3s Veo API hook (vs Flow UI / Code)</span><strong id="v-veo">15%</strong></div>
+              <input type="range" id="s-veo" min="0" max="100" value="15" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-label"><span>Cloud Render Worker</span></div>
+              <select id="s-worker">
+                <option value="free">GitHub Actions / HF Spaces / Cloud Run Always-Free ($0.00)</option>
+                <option value="cloudrun">Cloud Run Heavy Burst Beyond Free Tier (~$0.03/reel)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="metric-box">
+              <div style="font-size:12px;color:var(--muted);">Estimated Monthly Cloud + AI Spend (vs $10.00 Credit)</div>
+              <div class="metric-val" id="m-cost">$0.00 / $10.00</div>
+              <div class="progress-bar"><div class="progress-fill" id="m-bar" style="width:40%;"></div></div>
+              <div id="m-status" style="font-size:12px;margin-top:6px;"></div>
+            </div>
+            <div class="metric-box">
+              <div style="font-size:12px;color:var(--muted);">Monthly Cloud Cost Breakdown</div>
+              <div id="m-breakdown" style="font-size:13px;color:var(--muted);margin-top:4px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: OTHER CLOUD & TTS OPTIONS -->
+    <section id="other-options" class="tab-panel">
+      <h2>Other Non-Local Cloud Options &amp; Alternatives Worth Considering</h2>
+      <p>Every piece of this pipeline has alternative non-local cloud options depending on whether you optimize for <strong>$0 cost</strong>, <strong>Indian-English voice quality</strong>, or <strong>zero Docker maintenance</strong>.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Primary Open-Source Choice</th>
+              <th>Other Non-Local Cloud Options</th>
+              <th>When to Pick the Alternative</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Cloud TTS (Voice)</strong></td>
+              <td><strong>Kokoro-82M</strong> (<code>kokoro-onnx</code> inside Cloud Run / Modal / GH Actions / HF Spaces)</td>
+              <td>
+                1. <strong>Google Cloud TTS</strong> (1M chars/mo FREE Neural2 &amp; Chirp 3: HD)<br/>
+                2. <strong>DeepInfra / Replicate Kokoro API</strong> (~$0.001/reel)<br/>
+                3. <strong>Edge-TTS (Cloud)</strong> / <strong>ElevenLabs Free (10k chars/mo)</strong>
+              </td>
+              <td>Pick <strong>Google Cloud TTS</strong> if you want authentic <strong>Indian English (<code>en-IN</code>)</strong> &amp; Hindi (<code>hi-IN</code>) voices &mdash; Kokoro has native Hindi (<code>hf_alpha</code>, <code>hm_omega</code>) and US/UK English, not <code>en-IN</code> yet!</td>
+            </tr>
+            <tr>
+              <td><strong>Cloud Video Render</strong></td>
+              <td><strong>HyperFrames</strong> (Apache 2.0 HTML/GSAP) or <strong>Remotion</strong> (<code>@remotion/cloudrun</code>)</td>
+              <td>
+                1. <strong>Oracle Cloud Always Free ARM VM</strong> (4 OCPU, 24 GB RAM, 200 GB disk = $0 forever)<br/>
+                2. <strong>Modal.com</strong> ($30/mo free credits, T4/L4 GPU)<br/>
+                3. <strong>Shotstack / Creatomate / JSON2Video</strong> (Managed SaaS JSON-to-MP4 APIs)
+              </td>
+              <td>Pick <strong>Oracle Always Free VM</strong> if you want a persistent 24/7 Docker render server with zero cold starts; pick <strong>Shotstack/Creatomate</strong> if you want zero Docker setup (paid after free trial).</td>
+            </tr>
+            <tr>
+              <td><strong>Cloud Storage (MP4 Download)</strong></td>
+              <td><strong>Cloudflare R2</strong> (10 GB/mo free, <strong>$0 egress forever</strong>)</td>
+              <td>
+                1. <strong>Google Cloud Storage</strong> (covered by $10/mo GCP credit + 5 GB US Always Free)<br/>
+                2. <strong>GitHub Releases / Artifacts</strong> (500 MB free)<br/>
+                3. <strong>Backblaze B2</strong> (10 GB free)
+              </td>
+              <td>Use <strong>Cloudflare R2</strong> so you never use Vercel Blob and never pay bandwidth fees when downloading or previewing videos.</td>
+            </tr>
+            <tr>
+              <td><strong>Job Queue / State (No Vercel KV)</strong></td>
+              <td><strong>Upstash Redis</strong> (Free 500k commands/mo) or <strong>GitHub Actions Status API</strong></td>
+              <td>
+                1. <strong>Supabase Free</strong> (Postgres + Auth + Realtime job status)<br/>
+                2. <strong>Cloudflare Queues + D1</strong>
+              </td>
+              <td>If using Cloud Run or Modal asynchronously, <strong>Supabase Free</strong> or <strong>Upstash Free</strong> stores job progress (<code>queued &rarr; tts &rarr; rendering &rarr; ready</code>) cleanly outside Vercel.</td>
+            </tr>
+            <tr>
+              <td><strong>Beyond Vercel (Full-Stack Host)</strong></td>
+              <td><strong>Vercel Hobby</strong> (Deploy-only Next.js UI + thin proxies)</td>
+              <td>
+                1. <strong>Cloudflare Pages + Workers + R2</strong> (OpenNext)<br/>
+                2. <strong>Google Cloud Run</strong> (hosts Next.js + Render Worker together)
+              </td>
+              <td>Consider <strong>Cloudflare Pages</strong> or <strong>Cloud Run</strong> if you later scale commercially (Vercel Hobby is strictly personal/non-commercial).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 5: IG AUDIO & BEAT SYNC -->
+    <section id="audio-sync" class="tab-panel">
+      <div class="callout danger">
+        <strong>Instagram Audio Copyright &amp; API Reality:</strong> Meta's official Graph API (<code>GET /ig_audio</code>) exposes audio metadata and lets Business/Creator accounts attach tracks inside Instagram,
+        but <strong>blocks downloading raw MP3s</strong> of copyrighted music. Downloading IG tracks via scrapers for redistribution causes Content ID strikes.
+      </div>
+
+      <div class="grid grid-3">
+        <div class="card highlight">
+          <h3>Mode 1: Cloud CC0 Beat-Tagged Vault</h3>
+          <span class="pill best">100% Automated &amp; Safe</span>
+          <p style="margin-top:8px;">Store 20 pre-cleared Phonk, News Thriller, Tech Pulse &amp; Desi Lo-Fi tracks in <strong>Cloudflare R2</strong> with pre-computed BPM &amp; beat-drop JSON maps.</p>
+          <ul class="clean">
+            <li>Cloud worker picks track matching story mood (breaking news vs finance vs cricket)</li>
+            <li>Zero copyright risk on both IG Reels &amp; YT Shorts</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Mode 2: Cloud Audio Upload + Librosa</h3>
+          <span class="pill hybrid">Any Audio File</span>
+          <p style="margin-top:8px;">Upload any MP3/WAV from your phone/browser straight to R2. The cloud worker runs Python <code>librosa.beat.beat_track()</code> to extract exact beat timestamps &amp; energy peaks.</p>
+          <ul class="clean">
+            <li>Snaps every HyperFrames/Remotion scene cut to the nearest beat</li>
+            <li>Triggers SFX (<code>whoosh</code>, <code>riser</code>, <code>pop</code>) on beat drops</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Mode 3: IG Trending Audio Sync Mode</h3>
+          <span class="pill ok">Max IG Reach Trick</span>
+          <p style="margin-top:8px;">App checks today's top trending IG India tracks via <code>/ig_audio</code> / Apify, reads the track's BPM (e.g. 128 BPM), and renders <strong>Voice + SFX only</strong> timed to that exact BPM grid!</p>
+          <ul class="clean">
+            <li>Download MP4 &rarr; attach the official trending sound inside Instagram at 15&ndash;20% volume</li>
+            <li>Cuts hit the trending song's beat natively with zero copyright issues</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h3>Cloud Worker Beat-Detection &amp; Auto-Ducking Pipeline (Python + Native FFmpeg)</h3>
+        <pre>
+# 1. Cloud Beat Extraction (librosa inside Cloud Run / GH Actions / Modal)
+import librosa
+y, sr = librosa.load("bgm.mp3", sr=22050)
+tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr)
+beat_times = librosa.frames_to_time(beat_frames, sr=sr).tolist()
+
+# 2. Snap Gemini Scene Transitions to Nearest Musical Beat
+def snap_to_beat(sec, beats):
+    return min(beats, key=lambda b: abs(b - sec))
+
+# 3. Native C++ FFmpeg Final Mix: -14dB Sidechain Ducking + H.264 1080x1920
+ffmpeg -y -i rendered_silent.mp4 -i kokoro_voice.wav -i bgm.mp3 -i sfx_track.wav \
+  -filter_complex "[2:a][1:a]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=350[ducked]; \
+                   [ducked][1:a][3:a]amix=inputs=3:weights='0.35 1.0 0.75':normalize=0[aout]" \
+  -map 0:v -map "[aout]" -c:v libx264 -preset fast -crf 19 -c:a aac -b:a 192k -movflags +faststart final_reel.mp4</pre>
+      </div>
+    </section>
+
+    <!-- TAB 6: ROADMAP -->
+    <section id="roadmap" class="tab-panel">
+      <div class="callout ok">
+        <strong>100% Cloud Build Plan:</strong> Every step below builds a purely remote pipeline. You only deploy Next.js to Vercel Hobby and deploy one Docker worker to Google Cloud Run (or GitHub Actions).
+      </div>
+      <div id="checklist-container"></div>
+    </section>
+  </div>
+
+  <script>
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    const sReels = document.getElementById('s-reels');
+    const sImgs = document.getElementById('s-imgs');
+    const sVeo = document.getElementById('s-veo');
+    const sWorker = document.getElementById('s-worker');
+
+    function updateCalc() {
+      const reels = Number(sReels.value);
+      const imgs = Number(sImgs.value);
+      const veoPct = Number(sVeo.value);
+      const workerRate = sWorker.value === 'free' ? 0 : 0.03;
+
+      document.getElementById('v-reels').textContent = `${reels} reels`;
+      document.getElementById('v-imgs').textContent = `${imgs} images`;
+      document.getElementById('v-veo').textContent = `${veoPct}%`;
+
+      const llmCost = reels * 0.008;
+      const imgCost = reels * imgs * 0.07;
+      const veoReels = Math.round(reels * (veoPct / 100));
+      const veoCost = veoReels * 3 * 0.10;
+      const workerCost = reels * workerRate;
+      const total = llmCost + imgCost + veoCost + workerCost;
+      const pct = Math.min(100, (total / 10) * 100);
+
+      document.getElementById('m-cost').textContent = `$${total.toFixed(2)} / $10.00`;
+      const bar = document.getElementById('m-bar');
+      bar.style.width = `${pct}%`;
+      bar.style.background = total <= 10
+        ? 'linear-gradient(90deg, var(--success), var(--primary))'
+        : 'linear-gradient(90deg, var(--warning), var(--danger))';
+
+      const status = document.getElementById('m-status');
+      if (total <= 10) {
+        status.style.color = 'var(--success)';
+        status.textContent = `Fully covered by your $10/mo Google AI Pro GCP/API credit ($${(10 - total).toFixed(2)} left).`;
+      } else {
+        status.style.color = 'var(--warning)';
+        status.textContent = `Exceeds $10/mo by $${(total - 10).toFixed(2)}. Shift Veo hooks to your 1,000 free Flow UI credits!`;
+      }
+
+      document.getElementById('m-breakdown').innerHTML =
+        `• Gemini Flash + Search Grounding (${reels} reels): <strong>$${llmCost.toFixed(2)}</strong><br>` +
+        `• Imagen API Stills (${reels * imgs} images): <strong>$${imgCost.toFixed(2)}</strong><br>` +
+        `• Veo 3.1 API Hooks (${veoReels} &times; 3s clips): <strong>$${veoCost.toFixed(2)}</strong><br>` +
+        `• Cloud Render + Kokoro + R2 Storage: <strong>$${workerCost.toFixed(2)}</strong>`;
+    }
+    [sReels, sImgs, sVeo, sWorker].forEach(el => el.addEventListener('input', updateCalc));
+    updateCalc();
+
+    const phases = [
+      {
+        title: 'Phase 1: Cloud Trend Radar (Indian News + Live IG Demand)',
+        items: [
+          'Deploy Next.js App Router shell to Vercel Hobby (zero Vercel Blob/KV/Cron).',
+          'Build /api/trends merging Google Trends India RSS, Google News IN RSS & YouTube India Trending.',
+          'Add Instagram Viral Radar via Meta /ig_audio + Apify Trending Sounds actor (or Gemini Search IG trend fallback).'
+        ]
+      },
+      {
+        title: 'Phase 2: Algorithm-Tuned Script & Google AI Pro Assets',
+        items: [
+          'Claim $10/mo Google Cloud credits in Google AI Studio & wire @google/genai SDK.',
+          'Prompt Gemini Flash to rank stories by IG DM-Shareability + Watch Time & output strict Reel Timeline JSON.',
+          'Wire Imagen API for 1-2 hero stills + Cloud Flow Dropzone (presigned R2 upload for 1,000 monthly Flow credits).'
+        ]
+      },
+      {
+        title: 'Phase 3: Non-Local Cloud Render Worker (Choose 1)',
+        items: [
+          'Option A (Recommended): Deploy Docker worker to Google Cloud Run (us-central1 Always Free + $10 GCP credit) OR @remotion/cloudrun.',
+          'Option B (Zero Credit Card): Add .github/workflows/render-reel.yml using HyperFrames/Remotion + Kokoro + faster-whisper + FFmpeg.',
+          'Bundle librosa beat detection + -14dB sidechain voice ducking + 1080x1920 H.264 export inside the cloud worker.'
+        ]
+      },
+      {
+        title: 'Phase 4: Cloud Storage & 1-Click Download Anywhere',
+        items: [
+          'Create free Cloudflare R2 bucket (10 GB free, $0 egress) to store rendered MP4s & CC0 audio library.',
+          'Add job status polling (Upstash Redis free or GitHub/Cloud Run job status) & instant MP4 download button for mobile/desktop.'
+        ]
+      }
+    ];
+
+    const STORAGE_KEY = 'video-rad-cloud-plan-v2';
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    const container = document.getElementById('checklist-container');
+    phases.forEach((phase, pIdx) => {
+      const card = document.createElement('div');
+      card.className = 'phase-card';
+      const h3 = document.createElement('h3');
+      h3.textContent = phase.title;
+      card.appendChild(h3);
+      phase.items.forEach((text, iIdx) => {
+        const key = `${pIdx}-${iIdx}`;
+        const label = document.createElement('label');
+        label.className = `check-item ${saved[key] ? 'done' : ''}`;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!saved[key];
+        cb.addEventListener('change', () => {
+          saved[key] = cb.checked;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+          label.classList.toggle('done', cb.checked);
+        });
+        const span = document.createElement('span');
+        span.textContent = text;
+        label.appendChild(cb);
+        label.appendChild(span);
+        card.appendChild(label);
+      });
+      container.appendChild(card);
+    });
+  </script>
+</body>
+</html>
