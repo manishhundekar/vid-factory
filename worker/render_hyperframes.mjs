@@ -8,6 +8,7 @@ const { durationSec, fps, manifest, words, beats, localAssets } = props;
 const cin = manifest.settings.cinematic;
 
 const projDir = path.join(ROOT, "hf_project");
+fs.rmSync(projDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(projDir, "assets"), { recursive: true });
 
 // Copy local Imagen/Flow assets into hf_project/assets for clean relative serving
@@ -16,11 +17,11 @@ for (const sc of manifest.scenes) {
   const imgSrc = localAssets?.imagen?.[sc.id];
   const vidSrc = localAssets?.flow?.[sc.id];
   if (vidSrc && fs.existsSync(vidSrc)) {
-    const destName = `assets/flow_${sc.id}.mp4`;
+    const destName = `assets/flow_${sc.id}${path.extname(vidSrc) || ".mp4"}`;
     fs.copyFileSync(vidSrc, path.join(projDir, destName));
     sceneMediaMap[sc.id] = { type: "video", src: destName };
   } else if (imgSrc && fs.existsSync(imgSrc)) {
-    const destName = `assets/imagen_${sc.id}.png`;
+    const destName = `assets/imagen_${sc.id}${path.extname(imgSrc) || ".png"}`;
     fs.copyFileSync(imgSrc, path.join(projDir, destName));
     sceneMediaMap[sc.id] = { type: "image", src: destName };
   }
@@ -36,15 +37,15 @@ function escapeHtml(s = "") {
 
 const scenesHtml = manifest.scenes
   .map((sc, idx) => {
-    const start = sc.startSec ?? idx * 4;
-    const end = sc.endSec ?? start + sc.targetDurationSec;
+    const start = Number((sc.startSec ?? idx * 4).toFixed(3));
+    const end = Number((sc.endSec ?? start + sc.targetDurationSec).toFixed(3));
     const dur = Math.max(0.5, end - start).toFixed(3);
     const media = sceneMediaMap[sc.id];
 
     const bgHtml = media
       ? media.type === "video"
         ? `<video class="bg-media" src="${media.src}" muted playsinline data-start="${start}" data-duration="${dur}"></video>`
-        : `<img class="bg-media kenburns-${sc.cameraMove || "dolly_in"}" src="${media.src}" />`
+        : `<img class="bg-media kenburns-img" data-move="${sc.cameraMove || "dolly_in"}" data-sstart="${start}" data-sdur="${dur}" src="${media.src}" />`
       : `<div class="bg-procedural bg-variant-${idx % 3}"></div>`;
 
     const chartHtml =
@@ -58,7 +59,7 @@ const scenesHtml = manifest.scenes
         : "";
 
     return `
-    <div class="scene" data-start="${start}" data-duration="${dur}" data-track-index="1">
+    <div class="scene" data-start="${start}" data-duration="${dur}" data-end="${end}" data-track-index="1" style="display:${idx === 0 ? "flex" : "none"};">
       ${bgHtml}
       <div class="cinema-scrim"></div>
       <div class="hud-top">
@@ -75,7 +76,6 @@ const scenesHtml = manifest.scenes
   })
   .join("\n");
 
-// Group words into 3-word karaoke bursts inside IG/YT safe zone
 const wordChunks = [];
 for (let i = 0; i < words.length; i += 3) {
   const chunk = words.slice(i, i + 3);
@@ -84,6 +84,7 @@ for (let i = 0; i < words.length; i += 3) {
   const end = chunk[chunk.length - 1].end + 0.12;
   wordChunks.push({
     start,
+    end,
     duration: Math.max(0.25, end - start),
     words: chunk,
   });
@@ -92,7 +93,7 @@ for (let i = 0; i < words.length; i += 3) {
 const captionsHtml = wordChunks
   .map(
     (c) => `
-    <div class="caption-burst" data-start="${c.start.toFixed(3)}" data-duration="${c.duration.toFixed(3)}" data-track-index="2">
+    <div class="caption-burst" data-start="${c.start.toFixed(3)}" data-end="${c.end.toFixed(3)}" data-duration="${c.duration.toFixed(3)}" data-track-index="2" style="display:none;">
       ${c.words.map((w) => `<span class="cap-word" data-wstart="${w.start}" data-wend="${w.end}">${escapeHtml(w.word)}</span>`).join(" ")}
     </div>`
   )
@@ -121,10 +122,6 @@ const html = `<!DOCTYPE html>
       position: absolute; inset: -40px; width: 1160px; height: 2000px;
       object-fit: cover; filter: contrast(1.1) saturate(1.08);
     }
-    .kenburns-dolly_in { animation: dollyIn 6s ease-out forwards; }
-    .kenburns-whip_zoom { animation: whipZoom 4s cubic-bezier(0.16,1,0.3,1) forwards; }
-    @keyframes dollyIn { from { transform: scale(1.02); } to { transform: scale(1.14); } }
-    @keyframes whipZoom { from { transform: scale(1.24) translateY(30px); } to { transform: scale(1.05) translateY(0); } }
     .bg-procedural {
       position: absolute; inset: 0;
       background: radial-gradient(circle at 20% 25%, rgba(99,102,241,0.42), transparent 55%),
@@ -201,13 +198,34 @@ const html = `<!DOCTYPE html>
   <script>
     const beats = ${JSON.stringify(beats)};
     const shakeAmt = ${Number(cin.beatShakeIntensity || 70) / 100};
-    window.__applyFrameEffects = (t) => {
+
+    function seekToTime(t) {
+      const scenes = document.querySelectorAll('.scene');
+      scenes.forEach((sc, idx) => {
+        const s = Number(sc.dataset.start), e = Number(sc.dataset.end);
+        const visible = (t >= s && t < e) || (idx === scenes.length - 1 && t >= s);
+        sc.style.display = visible ? 'flex' : 'none';
+      });
+
+      document.querySelectorAll('.kenburns-img').forEach(img => {
+        const s = Number(img.dataset.sstart), d = Math.max(0.5, Number(img.dataset.sdur));
+        const p = Math.max(0, Math.min(1, (t - s) / d));
+        const sc = 1.02 + p * 0.13;
+        img.style.transform = 'scale(' + sc.toFixed(4) + ')';
+      });
+
       const nearest = beats.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, 999);
       const dist = Math.abs(nearest - t);
-      const scale = dist < 0.08 ? 1 + (0.03 * shakeAmt * (1 - dist / 0.08)) : 1;
+      const beatScale = dist < 0.08 ? 1 + (0.03 * shakeAmt * (1 - dist / 0.08)) : 1;
       document.querySelectorAll('.card-stage').forEach(el => {
-        el.style.transform = \`scale(\${scale.toFixed(4)})\`;
+        el.style.transform = 'scale(' + beatScale.toFixed(4) + ')';
       });
+
+      document.querySelectorAll('.caption-burst').forEach(cb => {
+        const s = Number(cb.dataset.start), e = Number(cb.dataset.end);
+        cb.style.display = (t >= s && t <= e) ? 'block' : 'none';
+      });
+
       document.querySelectorAll('.cap-word').forEach(el => {
         const ws = Number(el.dataset.wstart), we = Number(el.dataset.wend);
         if (t >= ws && t <= we) {
@@ -220,7 +238,13 @@ const html = `<!DOCTYPE html>
           el.style.transform = 'scale(1)';
         }
       });
-    };
+    }
+
+    window.__seek = seekToTime;
+    window.seek = seekToTime;
+    window.__timelines = window.__timelines || {};
+    window.__timelines['reel-comp'] = { seek: seekToTime, time: () => 0 };
+    seekToTime(0);
   </script>
 </body>
 </html>`;
@@ -228,6 +252,6 @@ const html = `<!DOCTYPE html>
 fs.writeFileSync(path.join(projDir, "index.html"), html, "utf-8");
 console.log("Rendering via HyperFrames CLI...");
 execSync(
-  `npx hyperframes render --composition index.html --output "${path.join(ROOT, "raw_render.mp4")}" --fps ${fps} --quality high`,
-  { cwd: projDir, stdio: "inherit" }
+  `npx hyperframes render hf_project --output raw_render.mp4 --fps ${fps} --quality high`,
+  { cwd: ROOT, stdio: "inherit" }
 );
