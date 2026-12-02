@@ -228,6 +228,6 @@ const html = `<!DOCTYPE html>
 fs.writeFileSync(path.join(projDir, "index.html"), html, "utf-8");
 console.log("Rendering via HyperFrames CLI...");
 execSync(
-  `npx hyperframes render --input "${path.join(projDir, "index.html")}" --output "${path.join(ROOT, "raw_render.mp4")}"`,
-  { stdio: "inherit" }
+  `npx hyperframes render --composition index.html --output "${path.join(ROOT, "raw_render.mp4")}" --fps ${fps} --quality high`,
+  { cwd: projDir, stdio: "inherit" }
 );

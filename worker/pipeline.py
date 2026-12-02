@@ -18,15 +18,31 @@ CACHE.mkdir(parents=True, exist_ok=True)
 ASSETS.mkdir(parents=True, exist_ok=True)
 LUTS.mkdir(parents=True, exist_ok=True)
 
-BUCKET = os.environ["R2_BUCKET"]
-JOB_ID = os.environ["JOB_ID"]
-MANIFEST_KEY = os.environ["MANIFEST_KEY"]
+REQUIRED_ENV = [
+    "R2_ACCOUNT_ID",
+    "R2_BUCKET",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "JOB_ID",
+    "MANIFEST_KEY",
+]
+missing = [k for k in REQUIRED_ENV if not os.environ.get(k, "").strip()]
+if missing:
+    raise RuntimeError(
+        "Missing required environment variables / GitHub Repository Secrets: "
+        + ", ".join(missing)
+        + ". Add R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY under GitHub Repo -> Settings -> Secrets and variables -> Actions -> Repository secrets."
+    )
+
+BUCKET = os.environ["R2_BUCKET"].strip()
+JOB_ID = os.environ["JOB_ID"].strip()
+MANIFEST_KEY = os.environ["MANIFEST_KEY"].strip()
 
 r2 = boto3.client(
     "s3",
-    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
+    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
+    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
 )
 
 
