@@ -14,6 +14,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
+import {
+  CURATED_IMAGE_MODELS,
+  CURATED_TEXT_MODELS,
+  ModelOption,
+} from "@/lib/geminiModels";
 import { CINEMATIC_AND_VIRAL_SKILLS } from "@/lib/skills";
 
 export default function AdminPage() {
@@ -25,13 +30,25 @@ export default function AdminPage() {
   const [r2Configured, setR2Configured] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
+  const [textModels, setTextModels] = useState<ModelOption[]>(CURATED_TEXT_MODELS);
+  const [imageModels, setImageModels] = useState<ModelOption[]>(CURATED_IMAGE_MODELS);
+  const [modelSource, setModelSource] = useState<string>("curated");
 
   async function loadAdminSettings() {
-    const res = await fetch("/api/settings");
+    const [res, modRes] = await Promise.all([
+      fetch("/api/settings"),
+      fetch("/api/models"),
+    ]);
     if (res.ok) {
       const setData = await res.json();
       if (setData.settings) setSettings(setData.settings);
       setR2Configured(Boolean(setData.r2Configured));
+    }
+    if (modRes.ok) {
+      const modData = await modRes.json();
+      if (modData.textModels?.length) setTextModels(modData.textModels);
+      if (modData.imageModels?.length) setImageModels(modData.imageModels);
+      setModelSource(modData.source || "curated");
     }
   }
 
@@ -339,6 +356,51 @@ export default function AdminPage() {
                 Parallel Fan-Out: Dispatch GH Actions + HF Space Together
               </option>
             </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs text-slate-400">
+                  Gemini Script Model
+                </label>
+                <span className="text-[10px] text-emerald-400 font-semibold">
+                  {modelSource === "live_api" ? "Live Key" : "Curated"}
+                </span>
+              </div>
+              <select
+                value={settings.textModel}
+                onChange={(e) =>
+                  setSettings({ ...settings, textModel: e.target.value })
+                }
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+              >
+                {textModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">
+                Gemini Image Model
+              </label>
+              <select
+                value={settings.imageModel}
+                onChange={(e) =>
+                  setSettings({ ...settings, imageModel: e.target.value })
+                }
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+              >
+                {imageModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </section>
 

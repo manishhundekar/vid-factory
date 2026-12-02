@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  DEFAULT_IMAGE_MODEL,
+  DEFAULT_TEXT_MODEL,
+  isRetiredOrUnsupportedModel,
+} from "./geminiModels";
 
 export const VideoEngineEnum = z.enum(["hyperframes", "remotion"]);
 export const VoiceProfileEnum = z.enum(["hindi_kokoro", "kannada_indic"]);
@@ -26,12 +31,32 @@ export const CaptionStyleEnum = z.enum([
   "bold_impact",
 ]);
 
+const ValidTextModel = z
+  .string()
+  .min(3)
+  .max(100)
+  .transform((val) =>
+    isRetiredOrUnsupportedModel(val) ? DEFAULT_TEXT_MODEL : val
+  )
+  .default(DEFAULT_TEXT_MODEL);
+
+const ValidImageModel = z
+  .string()
+  .min(3)
+  .max(100)
+  .transform((val) =>
+    isRetiredOrUnsupportedModel(val) ? DEFAULT_IMAGE_MODEL : val
+  )
+  .default(DEFAULT_IMAGE_MODEL);
+
 export const AdminSettingsSchema = z.object({
   videoEngine: VideoEngineEnum.default("hyperframes"),
   voiceProfile: VoiceProfileEnum.default("hindi_kokoro"),
   kokoroHindiVoice: KokoroHindiVoiceEnum.default("hm_omega"),
   kannadaEngine: KannadaEngineEnum.default("mms_tts_kan"),
   executionTarget: ExecutionTargetEnum.default("gh_actions"),
+  textModel: ValidTextModel,
+  imageModel: ValidImageModel,
   zeroExtraAccountMode: z.literal(true).default(true),
   cinematic: z.object({
     dramaContrast: z.number().min(0).max(100).default(85),

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { isAdminAuthenticated } from "@/lib/auth";
+import {
+  DEFAULT_IMAGE_MODEL,
+  isRetiredOrUnsupportedModel,
+  normalizeModelId,
+} from "@/lib/geminiModels";
 import { getAdminSettings, isR2Configured, putBufferToR2 } from "@/lib/r2";
 
 export async function POST(req: Request) {
@@ -16,45 +21,72 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { jobId, sceneId, prompt } = (await req.json()) as {
+    const {
+      jobId,
+      sceneId,
+      prompt,
+      imageModel: overrideModel,
+    } = (await req.json()) as {
       jobId: string;
       sceneId: string;
       prompt: string;
+      imageModel?: string;
     };
 
     const { settings } = await getAdminSettings();
-    const enrichedPrompt = `${prompt}. ${settings.cinematic.realismDirective}, dramatic lighting, vertical 9:16 composition, no text or watermarks.`;
+    const cleanedOverride = normalizeModelId(overrideModel || "");
+    const modelId =
+      cleanedOverride && !isRetiredOrUnsupportedModel(cleanedOverride)
+        ? cleanedOverride
+        : settings.imageModel || DEFAULT_IMAGE_MODEL;
+
+    const enrichedPrompt = `${prompt}. ${settings.cinematic.realismDirective}, dramatic lighting, vertical 9:16 portrait composition, no text or watermarks.`;
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const response = await ai.models.generateImages({
-      model: "imagen-3.0-generate-002",
-      prompt: enrichedPrompt,
+    const response = await ai.models.generateContent({
+      model: modelId,
+      contents: enrichedPrompt,
       config: {
-        numberOfImages: 1,
-        aspectRatio: "9:16",
-        outputMimeType: "image/png",
+        responseModalities: ["IMAGE"],
       },
     });
 
-    const b64 = response.generatedImages?.[0]?.image?.imageBytes;
+    let b64: string | undefined;
+    let mimeType = "image/png";
+    const parts = response.candidates?.[0]?.content?.parts ?? [];
+    for (const part of parts) {
+      if (part.inlineData?.data) {
+        b64 = part.inlineData.data;
+        mimeType = part.inlineData.mimeType || "image/png";
+        break;
+      }
+    }
+
     if (!b64) {
       return NextResponse.json(
-        { error: "Imagen returned no image bytes" },
+        { error: `Model ${modelId} returned no image data.` },
         { status: 502 }
       );
     }
 
-    const r2Key = `jobs/${jobId}/imagen_${sceneId}.png`;
+    const ext = mimeType.includes("jpeg") ? "jpg" : "png";
+    const r2Key = `jobs/${jobId}/imagen_${sceneId}.${ext}`;
     if (isR2Configured()) {
-      await putBufferToR2(r2Key, Buffer.from(b64, "base64"), "image/png");
+      await putBufferToR2(r2Key, Buffer.from(b64, "base64"), mimeType);
     }
 
     return NextResponse.json({
       r2Key,
-      previewDataUrl: `data:image/png;base64,${b64}`,
+      modelUsed: modelId,
+      previewDataUrl: `data:${mimeType};base64,${b64}`,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Imagen generation failed";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "Image generation failed";
+    const status = msg.includes("402") || msg.includes("RESOURCE_EXHAUSTED")
+      ? 402
+      : msg.includes("404") || msg.includes("NOT_FOUND")
+      ? 404
+      : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

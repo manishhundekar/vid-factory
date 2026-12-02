@@ -23,6 +23,11 @@ import {
 } from "lucide-react";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
 import {
+  CURATED_IMAGE_MODELS,
+  CURATED_TEXT_MODELS,
+  ModelOption,
+} from "@/lib/geminiModels";
+import {
   INDIAN_STATES,
   REEL_CATEGORIES,
   TIME_WINDOWS,
@@ -60,6 +65,15 @@ export default function StudioPage() {
   const [authError, setAuthError] = useState("");
 
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
+  const [textModels, setTextModels] = useState<ModelOption[]>(CURATED_TEXT_MODELS);
+  const [imageModels, setImageModels] = useState<ModelOption[]>(CURATED_IMAGE_MODELS);
+  const [selectedTextModel, setSelectedTextModel] = useState(
+    DEFAULT_ADMIN_SETTINGS.textModel
+  );
+  const [selectedImageModel, setSelectedImageModel] = useState(
+    DEFAULT_ADMIN_SETTINGS.imageModel
+  );
+  const [modelSource, setModelSource] = useState("curated");
 
   // Multi-layer India Discovery Filters
   const [selectedState, setSelectedState] = useState("national");
@@ -101,44 +115,65 @@ export default function StudioPage() {
     videoReady: boolean;
   } | null>(null);
 
-  const loadTrends = useCallback(async () => {
-    setLoadingTrends(true);
-    setErrorMsg("");
-    try {
-      const params = new URLSearchParams({
-        state: selectedState,
-        categories: selectedCats.join(","),
-        lang: feedLang,
-        timeWindow,
-        angle: viralAngle,
-        q: keyword,
-        aiRank: useAiRank ? "1" : "0",
-      });
-      const res = await fetch(`/api/trends?${params.toString()}`);
-      if (res.status === 401) {
-        setAuthed(false);
-        return;
+  const loadTrends = useCallback(
+    async (overrideModel?: string) => {
+      setLoadingTrends(true);
+      setErrorMsg("");
+      try {
+        const params = new URLSearchParams({
+          state: selectedState,
+          categories: selectedCats.join(","),
+          lang: feedLang,
+          timeWindow,
+          angle: viralAngle,
+          q: keyword,
+          aiRank: useAiRank ? "1" : "0",
+          textModel: overrideModel || selectedTextModel,
+        });
+        const res = await fetch(`/api/trends?${params.toString()}`);
+        if (res.status === 401) {
+          setAuthed(false);
+          return;
+        }
+        if (!res.ok) {
+          const d = await res.json();
+          throw new Error(d.error || "Failed to load filtered stories");
+        }
+        setTrends(await res.json());
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to load stories");
+      } finally {
+        setLoadingTrends(false);
       }
-      if (!res.ok) {
-        const d = await res.json();
-        throw new Error(d.error || "Failed to load filtered stories");
-      }
-      setTrends(await res.json());
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load stories");
-    } finally {
-      setLoadingTrends(false);
-    }
-  }, [selectedState, selectedCats, feedLang, timeWindow, viralAngle, keyword, useAiRank]);
+    },
+    [selectedState, selectedCats, feedLang, timeWindow, viralAngle, keyword, useAiRank, selectedTextModel]
+  );
 
-  const bootstrapAuthedSession = useCallback(async () => {
-    const sRes = await fetch("/api/settings");
+  async function bootstrapAuthedSession() {
+    let activeModel = selectedTextModel;
+    const [sRes, mRes] = await Promise.all([
+      fetch("/api/settings"),
+      fetch("/api/models"),
+    ]);
     if (sRes.ok) {
       const d = await sRes.json();
-      if (d.settings) setSettings(d.settings);
+      if (d.settings) {
+        setSettings(d.settings);
+        if (d.settings.textModel) {
+          activeModel = d.settings.textModel;
+          setSelectedTextModel(d.settings.textModel);
+        }
+        if (d.settings.imageModel) setSelectedImageModel(d.settings.imageModel);
+      }
     }
-    await loadTrends();
-  }, [loadTrends]);
+    if (mRes.ok) {
+      const md = await mRes.json();
+      if (md.textModels?.length) setTextModels(md.textModels);
+      if (md.imageModels?.length) setImageModels(md.imageModels);
+      setModelSource(md.source || "curated");
+    }
+    await loadTrends(activeModel);
+  }
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -147,10 +182,11 @@ export default function StudioPage() {
         setAuthed(Boolean(d.authenticated));
         setAuthConfigured(Boolean(d.configured));
         if (d.authenticated) {
-          bootstrapAuthedSession();
+          void bootstrapAuthedSession();
         }
       });
-  }, [bootstrapAuthedSession]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!renderStatus || renderStatus.videoReady) return;
@@ -224,6 +260,7 @@ export default function StudioPage() {
           targetBpm,
           igAudioTitle,
           trackKey: customBgmKey || undefined,
+          textModel: selectedTextModel,
         }),
       });
       const data = await res.json();
@@ -244,7 +281,12 @@ export default function StudioPage() {
       const res = await fetch("/api/imagen", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId: manifest.jobId, sceneId, prompt }),
+        body: JSON.stringify({
+          jobId: manifest.jobId,
+          sceneId,
+          prompt,
+          imageModel: selectedImageModel,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Imagen error");
@@ -463,7 +505,7 @@ export default function StudioPage() {
               <Filter className="w-4 h-4 text-amber-400" /> Multi-Layer India Discovery
             </h2>
             <button
-              onClick={loadTrends}
+              onClick={() => void loadTrends()}
               disabled={loadingTrends}
               className="text-xs px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1.5 disabled:opacity-50"
             >
@@ -649,6 +691,46 @@ export default function StudioPage() {
               placeholder="Pick any filtered Indian state/category story on the left or write your custom prompt..."
               className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3 text-sm focus:outline-none focus:border-indigo-500"
             />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-slate-400">
+                    Script Model
+                  </label>
+                  <span className="text-[10px] text-emerald-400 font-semibold">
+                    {modelSource === "live_api" ? "Live from Key" : "Valid Defaults"}
+                  </span>
+                </div>
+                <select
+                  value={selectedTextModel}
+                  onChange={(e) => setSelectedTextModel(e.target.value)}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+                >
+                  {textModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Image Generation Model
+                </label>
+                <select
+                  value={selectedImageModel}
+                  onChange={(e) => setSelectedImageModel(e.target.value)}
+                  className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs"
+                >
+                  {imageModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>

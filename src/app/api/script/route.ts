@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { isAdminAuthenticated } from "@/lib/auth";
+import {
+  DEFAULT_TEXT_MODEL,
+  isRetiredOrUnsupportedModel,
+  normalizeModelId,
+} from "@/lib/geminiModels";
 import { getAdminSettings } from "@/lib/r2";
 import { buildDirectorSystemPrompt } from "@/lib/skills";
 import { ReelManifestSchema } from "@/lib/timelineSchema";
@@ -26,17 +31,31 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { topic, igYtContext, audioMode, targetBpm, igAudioTitle, trackKey } =
-      (await req.json()) as {
-        topic: string;
-        igYtContext?: string;
-        audioMode?: "synth_thriller_bed" | "r2_cc0" | "custom_r2_mp3" | "ig_native_bpm_sync";
-        targetBpm?: number;
-        igAudioTitle?: string;
-        trackKey?: string;
-      };
+    const {
+      topic,
+      igYtContext,
+      audioMode,
+      targetBpm,
+      igAudioTitle,
+      trackKey,
+      textModel: overrideModel,
+    } = (await req.json()) as {
+      topic: string;
+      igYtContext?: string;
+      audioMode?: "synth_thriller_bed" | "r2_cc0" | "custom_r2_mp3" | "ig_native_bpm_sync";
+      targetBpm?: number;
+      igAudioTitle?: string;
+      trackKey?: string;
+      textModel?: string;
+    };
 
     const { settings } = await getAdminSettings();
+    const cleanedOverride = normalizeModelId(overrideModel || "");
+    const modelId =
+      cleanedOverride && !isRetiredOrUnsupportedModel(cleanedOverride)
+        ? cleanedOverride
+        : settings.textModel || DEFAULT_TEXT_MODEL;
+
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const prompt = buildDirectorSystemPrompt(
       topic,
@@ -44,14 +63,30 @@ export async function POST(req: Request) {
       settings
     );
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-      },
-    });
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: modelId,
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+          responseMimeType: "application/json",
+        },
+      });
+    } catch (searchErr) {
+      const errMsg = searchErr instanceof Error ? searchErr.message : String(searchErr);
+      // Do not swallow 402 billing or 404 model errors; only retry without googleSearch if search tool isn't enabled on this model/tier
+      if (errMsg.includes("402") || errMsg.includes("RESOURCE_EXHAUSTED") || errMsg.includes("404")) {
+        throw searchErr;
+      }
+      response = await ai.models.generateContent({
+        model: modelId,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+    }
 
     const rawText = stripJsonFences(response.text || "{}");
     const generated = JSON.parse(rawText);
@@ -68,12 +103,17 @@ export async function POST(req: Request) {
         trackKey,
       },
       assetKeys: { imagenStills: {}, flowClips: {} },
-      settings,
+      settings: { ...settings, textModel: modelId },
     });
 
-    return NextResponse.json({ manifest });
+    return NextResponse.json({ manifest, modelUsed: modelId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to generate script";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const status = msg.includes("402") || msg.includes("RESOURCE_EXHAUSTED")
+      ? 402
+      : msg.includes("404") || msg.includes("NOT_FOUND")
+      ? 404
+      : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
 }

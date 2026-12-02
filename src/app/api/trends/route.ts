@@ -3,6 +3,12 @@ import { XMLParser } from "fast-xml-parser";
 import { GoogleGenAI } from "@google/genai";
 import { isAdminAuthenticated } from "@/lib/auth";
 import {
+  DEFAULT_TEXT_MODEL,
+  isRetiredOrUnsupportedModel,
+  normalizeModelId,
+} from "@/lib/geminiModels";
+import { getAdminSettings } from "@/lib/r2";
+import {
   INDIAN_STATES,
   REEL_CATEGORIES,
   TIME_WINDOWS,
@@ -212,6 +218,13 @@ export async function GET(req: Request) {
   // Optional Gemini Virality Scoring + IG/YT Demand Grounding on the filtered slice
   if (useAiRank && process.env.GEMINI_API_KEY && stories.length > 0) {
     try {
+      const { settings } = await getAdminSettings();
+      const requestedModel = normalizeModelId(searchParams.get("textModel") || "");
+      const modelId =
+        requestedModel && !isRetiredOrUnsupportedModel(requestedModel)
+          ? requestedModel
+          : settings.textModel || DEFAULT_TEXT_MODEL;
+
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const candidateList = stories
         .slice(0, 12)
@@ -221,7 +234,7 @@ export async function GET(req: Request) {
         VIRAL_ANGLES.find((a) => a.id === angle)?.label || "All Viral Angles";
 
       const res = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: modelId,
         contents: `You are an Indian Instagram Reels & YouTube Shorts editor.
 Filter Context: State=${stateObj.label}, Categories=${activeCats.map((c) => c.label).join(", ")}, DesiredAngle=${angleLabel}.
 Candidates:
