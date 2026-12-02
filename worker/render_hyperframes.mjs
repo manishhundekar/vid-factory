@@ -35,17 +35,25 @@ function escapeHtml(s = "") {
     .replace(/"/g, "&quot;");
 }
 
-const scenesHtml = manifest.scenes
-  .map((sc, idx) => {
-    const start = Number((sc.startSec ?? idx * 4).toFixed(3));
-    const end = Number((sc.endSec ?? start + sc.targetDurationSec).toFixed(3));
-    const dur = Math.max(0.5, end - start).toFixed(3);
-    const media = sceneMediaMap[sc.id];
+// Build non-overlapping scenes on Track 1
+let prevSceneEnd = 0;
+const normalizedScenes = manifest.scenes.map((sc, idx) => {
+  const start = Math.max(prevSceneEnd, Number((sc.startSec ?? idx * 4).toFixed(3)));
+  const rawEnd = Number((sc.endSec ?? start + sc.targetDurationSec).toFixed(3));
+  const end = idx === manifest.scenes.length - 1
+    ? Math.max(start + 0.5, Number(durationSec))
+    : Math.max(start + 0.5, rawEnd);
+  prevSceneEnd = end;
+  return { ...sc, start, end, dur: Number((end - start).toFixed(3)) };
+});
 
+const scenesHtml = normalizedScenes
+  .map((sc, idx) => {
+    const media = sceneMediaMap[sc.id];
     const bgHtml = media
       ? media.type === "video"
-        ? `<video class="bg-media" src="${media.src}" muted playsinline data-start="${start}" data-duration="${dur}"></video>`
-        : `<img class="bg-media kenburns-img" data-move="${sc.cameraMove || "dolly_in"}" data-sstart="${start}" data-sdur="${dur}" src="${media.src}" />`
+        ? `<video class="bg-media" src="${media.src}" muted playsinline></video>`
+        : `<img class="bg-media kenburns-img" data-move="${sc.cameraMove || "dolly_in"}" data-sstart="${sc.start}" data-sdur="${sc.dur}" src="${media.src}" />`
       : `<div class="bg-procedural bg-variant-${idx % 3}"></div>`;
 
     const chartHtml =
@@ -59,7 +67,7 @@ const scenesHtml = manifest.scenes
         : "";
 
     return `
-    <div class="scene" data-start="${start}" data-duration="${dur}" data-end="${end}" data-track-index="1" style="display:${idx === 0 ? "flex" : "none"};">
+    <section id="sc_${idx}" class="clip scene" data-start="${sc.start}" data-duration="${sc.dur}" data-end="${sc.end}" data-track-index="1">
       ${bgHtml}
       <div class="cinema-scrim"></div>
       <div class="hud-top">
@@ -72,28 +80,39 @@ const scenesHtml = manifest.scenes
         ${sc.subtext ? `<p class="subtext">${escapeHtml(sc.subtext)}</p>` : ""}
         ${chartHtml}
       </div>
-    </div>`;
+    </section>`;
   })
   .join("\n");
 
-const wordChunks = [];
+// Build strictly non-overlapping 3-word karaoke chunks on Track 2
+const rawChunks = [];
 for (let i = 0; i < words.length; i += 3) {
   const chunk = words.slice(i, i + 3);
   if (chunk.length === 0) continue;
-  const start = chunk[0].start;
-  const end = chunk[chunk.length - 1].end + 0.12;
-  wordChunks.push({
-    start,
-    end,
-    duration: Math.max(0.25, end - start),
+  rawChunks.push({
+    start: Number(chunk[0].start),
+    end: Number(chunk[chunk.length - 1].end),
     words: chunk,
   });
+}
+
+const wordChunks = [];
+let prevCapEnd = 0;
+for (let i = 0; i < rawChunks.length; i++) {
+  const c = rawChunks[i];
+  const nextStart = i + 1 < rawChunks.length ? rawChunks[i + 1].start : Number(durationSec);
+  const start = Number(Math.max(prevCapEnd + 0.005, c.start).toFixed(3));
+  const maxEnd = nextStart > start + 0.08 ? nextStart - 0.005 : start + 0.08;
+  const end = Number(Math.min(Math.max(start + 0.08, c.end + 0.06), maxEnd).toFixed(3));
+  const duration = Number(Math.max(0.08, end - start).toFixed(3));
+  prevCapEnd = end;
+  wordChunks.push({ start, end, duration, words: c.words });
 }
 
 const captionsHtml = wordChunks
   .map(
     (c) => `
-    <div class="caption-burst" data-start="${c.start.toFixed(3)}" data-end="${c.end.toFixed(3)}" data-duration="${c.duration.toFixed(3)}" data-track-index="2" style="display:none;">
+    <div class="clip caption-burst" data-start="${c.start}" data-end="${c.end}" data-duration="${c.duration}" data-track-index="2">
       ${c.words.map((w) => `<span class="cap-word" data-wstart="${w.start}" data-wend="${w.end}">${escapeHtml(w.word)}</span>`).join(" ")}
     </div>`
   )
@@ -103,8 +122,10 @@ const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;900&family=Noto+Sans+Devanagari:wght@700;900&family=Noto+Sans+Kannada:wght@700;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body, #root {
@@ -189,7 +210,7 @@ const html = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <div id="root" data-composition-id="reel-comp" data-width="1080" data-height="1920" data-fps="${fps}" data-duration="${durationSec}">
+  <div id="root" data-composition-id="reel-comp" data-start="0" data-duration="${durationSec}" data-width="1080" data-height="1920" data-fps="${fps}">
     <div class="letterbox-top"></div>
     <div class="letterbox-bot"></div>
     ${scenesHtml}
@@ -198,15 +219,9 @@ const html = `<!DOCTYPE html>
   <script>
     const beats = ${JSON.stringify(beats)};
     const shakeAmt = ${Number(cin.beatShakeIntensity || 70) / 100};
+    const totalDur = ${Number(durationSec)};
 
-    function seekToTime(t) {
-      const scenes = document.querySelectorAll('.scene');
-      scenes.forEach((sc, idx) => {
-        const s = Number(sc.dataset.start), e = Number(sc.dataset.end);
-        const visible = (t >= s && t < e) || (idx === scenes.length - 1 && t >= s);
-        sc.style.display = visible ? 'flex' : 'none';
-      });
-
+    function applyFrameAt(t) {
       document.querySelectorAll('.kenburns-img').forEach(img => {
         const s = Number(img.dataset.sstart), d = Math.max(0.5, Number(img.dataset.sdur));
         const p = Math.max(0, Math.min(1, (t - s) / d));
@@ -219,11 +234,6 @@ const html = `<!DOCTYPE html>
       const beatScale = dist < 0.08 ? 1 + (0.03 * shakeAmt * (1 - dist / 0.08)) : 1;
       document.querySelectorAll('.card-stage').forEach(el => {
         el.style.transform = 'scale(' + beatScale.toFixed(4) + ')';
-      });
-
-      document.querySelectorAll('.caption-burst').forEach(cb => {
-        const s = Number(cb.dataset.start), e = Number(cb.dataset.end);
-        cb.style.display = (t >= s && t <= e) ? 'block' : 'none';
       });
 
       document.querySelectorAll('.cap-word').forEach(el => {
@@ -240,11 +250,27 @@ const html = `<!DOCTYPE html>
       });
     }
 
-    window.__seek = seekToTime;
-    window.seek = seekToTime;
+    // Register a real paused GSAP timeline as required by HyperFrames getTimeline('reel-comp').duration()
     window.__timelines = window.__timelines || {};
-    window.__timelines['reel-comp'] = { seek: seekToTime, time: () => 0 };
-    seekToTime(0);
+    const driver = { t: 0 };
+    const tl = gsap.timeline({ paused: true });
+    tl.to(driver, {
+      t: totalDur,
+      duration: totalDur,
+      ease: 'none',
+      onUpdate: () => applyFrameAt(driver.t),
+    }, 0);
+
+    document.querySelectorAll('.scene').forEach((sc) => {
+      const s = Number(sc.dataset.start);
+      const card = sc.querySelector('.card-stage');
+      if (card) {
+        tl.fromTo(card, { y: 42, opacity: 0.15 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power3.out' }, s);
+      }
+    });
+
+    window.__timelines['reel-comp'] = tl;
+    applyFrameAt(0);
   </script>
 </body>
 </html>`;
