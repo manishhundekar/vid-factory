@@ -17,6 +17,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Preflight Check R2 Repository Secrets (Fail Fast)
+        env:
+          R2_ACCOUNT_ID: "${{ secrets.R2_ACCOUNT_ID || vars.R2_ACCOUNT_ID }}"
+          R2_BUCKET: "${{ secrets.R2_BUCKET || vars.R2_BUCKET }}"
+          R2_ACCESS_KEY_ID: "${{ secrets.R2_ACCESS_KEY_ID || vars.R2_ACCESS_KEY_ID }}"
+          R2_SECRET_ACCESS_KEY: "${{ secrets.R2_SECRET_ACCESS_KEY || vars.R2_SECRET_ACCESS_KEY }}"
+        run: |
+          missing=""
+          [ -z "$R2_ACCOUNT_ID" ] && missing="$missing R2_ACCOUNT_ID"
+          [ -z "$R2_BUCKET" ] && missing="$missing R2_BUCKET"
+          [ -z "$R2_ACCESS_KEY_ID" ] && missing="$missing R2_ACCESS_KEY_ID"
+          [ -z "$R2_SECRET_ACCESS_KEY" ] && missing="$missing R2_SECRET_ACCESS_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing R2 Repository Secrets:$missing"
+            echo "Put them under Repo -> Settings -> Secrets and variables -> Actions -> Repository secrets (NOT Environment secrets)."
+            exit 1
+          fi
+          echo "All R2 secrets detected (Bucket: $R2_BUCKET)."
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -51,19 +70,19 @@ jobs:
 
       - name: Run TTS, Word Alignment & Beat-Sync Pipeline
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: "${{ secrets.R2_ACCOUNT_ID || vars.R2_ACCOUNT_ID }}"
+          R2_BUCKET: "${{ secrets.R2_BUCKET || vars.R2_BUCKET }}"
+          R2_ACCESS_KEY_ID: "${{ secrets.R2_ACCESS_KEY_ID || vars.R2_ACCESS_KEY_ID }}"
+          R2_SECRET_ACCESS_KEY: "${{ secrets.R2_SECRET_ACCESS_KEY || vars.R2_SECRET_ACCESS_KEY }}"
           JOB_ID: ${{ inputs.job_id }}
           MANIFEST_KEY: ${{ inputs.manifest_key }}
         run: python worker/pipeline.py
 
       - name: Render Video & Apply Cinematic LUT/Grain/Foley Mix
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: "${{ secrets.R2_ACCOUNT_ID || vars.R2_ACCOUNT_ID }}"
+          R2_BUCKET: "${{ secrets.R2_BUCKET || vars.R2_BUCKET }}"
+          R2_ACCESS_KEY_ID: "${{ secrets.R2_ACCESS_KEY_ID || vars.R2_ACCESS_KEY_ID }}"
+          R2_SECRET_ACCESS_KEY: "${{ secrets.R2_SECRET_ACCESS_KEY || vars.R2_SECRET_ACCESS_KEY }}"
           JOB_ID: ${{ inputs.job_id }}
         run: bash worker/run_render.sh
