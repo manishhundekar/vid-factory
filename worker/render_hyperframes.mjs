@@ -276,8 +276,12 @@ const html = `<!DOCTYPE html>
 </html>`;
 
 fs.writeFileSync(path.join(projDir, "index.html"), html, "utf-8");
-console.log("Rendering via HyperFrames CLI...");
+console.log("Rendering via HyperFrames CLI (PRODUCER_FORCE_SCREENSHOT=true)...");
 execSync(
   `npx hyperframes render hf_project --output raw_render.mp4 --fps ${fps} --quality high`,
-  { cwd: ROOT, stdio: "inherit" }
+  {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: { ...process.env, PRODUCER_FORCE_SCREENSHOT: "true" },
+  }
 );
