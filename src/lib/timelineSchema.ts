@@ -42,6 +42,21 @@ export const SceneSchema = z.object({
   sfxCue: SfxCueEnum.default("whoosh"),
 });
 
+export const ProjectUsageSchema = z.object({
+  textModelUsed: z.string().optional(),
+  imageModelsUsed: z.array(z.string()).default([]),
+  imageProvidersUsed: z.array(z.string()).default([]),
+  voiceEngineUsed: z.string().optional(),
+  videoEngineUsed: z.string().optional(),
+  freeTierOnly: z.boolean().default(true),
+  scriptCalls: z.number().int().min(0).default(0),
+  imageApiCalls: z.number().int().min(0).default(0),
+  flowManualUploads: z.number().int().min(0).default(0),
+  renderRuns: z.number().int().min(0).default(0),
+  lastRenderedAt: z.string().optional(),
+  usedGoogleSearchGrounding: z.boolean().default(false),
+});
+
 export const ReelManifestSchema = z.object({
   jobId: z.string().min(4).max(64),
   createdAt: z.string(),
@@ -77,7 +92,9 @@ export const ReelManifestSchema = z.object({
     })
     .default({ imagenStills: {}, flowClips: {} }),
   settings: AdminSettingsSchema,
+  usage: ProjectUsageSchema.optional(),
 });
 
+export type ProjectUsage = z.infer<typeof ProjectUsageSchema>;
 export type ReelManifest = z.infer<typeof ReelManifestSchema>;
 export type ReelScene = z.infer<typeof SceneSchema>;

@@ -12,6 +12,7 @@ import {
 } from "@/components/studio/DiscoveryDesk";
 import { FreeApiGuide } from "@/components/studio/FreeApiGuide";
 import { PasscodeGate } from "@/components/studio/PasscodeGate";
+import { ProjectsHistoryView } from "@/components/studio/ProjectsHistoryView";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
 import {
   CharacterProfile,
@@ -28,12 +29,19 @@ import {
   ModelOption,
 } from "@/lib/geminiModels";
 import { INDIAN_STATES } from "@/lib/indiaCatalog";
+import {
+  buildLocalProjectHistoryItem,
+  formatBytes,
+  ProjectHistoryItem,
+  R2UsageClientSummary,
+} from "@/lib/projectHistory";
 import { ReelManifest } from "@/lib/timelineSchema";
 
 const WORKSPACE_STORAGE_KEY = "reel_studio_workspace_v2";
 const CHARACTERS_STORAGE_KEY = "reel_studio_characters_v1";
+const LOCAL_PROJECTS_STORAGE_KEY = "reel_studio_projects_v1";
 
-type StudioTab = "director" | "discovery" | "characters" | "freeapi";
+type StudioTab = "director" | "discovery" | "projects" | "characters" | "freeapi";
 
 interface SavedJobSummary {
   jobId: string;
@@ -99,6 +107,13 @@ export default function StudioPage() {
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [loadingTrends, setLoadingTrends] = useState(false);
   const [savedJobs, setSavedJobs] = useState<SavedJobSummary[]>([]);
+
+  // Projects History & R2 Free-Tier Guardrail State
+  const [r2Projects, setR2Projects] = useState<ProjectHistoryItem[]>([]);
+  const [localManifests, setLocalManifests] = useState<ReelManifest[]>([]);
+  const [r2Usage, setR2Usage] = useState<R2UsageClientSummary | null>(null);
+  const [r2Configured, setR2Configured] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
 
   // Director / Audio / Render State
   const [topic, setTopic] = useState("");
@@ -225,7 +240,49 @@ export default function StudioPage() {
     freeKeyOnlyMode,
   ]);
 
+  const upsertLocalManifest = useCallback((nextManifest: ReelManifest) => {
+    setLocalManifests((prev) => {
+      const updated = [
+        nextManifest,
+        ...prev.filter((m) => m.jobId !== nextManifest.jobId),
+      ].slice(0, 30);
+      try {
+        localStorage.setItem(
+          LOCAL_PROJECTS_STORAGE_KEY,
+          JSON.stringify(updated)
+        );
+      } catch {
+        // Ignore quota errors
+      }
+      return updated;
+    });
+  }, []);
+
+  const loadProjectsHistory = useCallback(async (forceRefresh = false) => {
+    setLoadingProjects(true);
+    try {
+      const url = `/api/jobs?details=1${forceRefresh ? "&refresh=1" : ""}`;
+      const res = await fetch(url);
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setR2Configured(Boolean(data.r2Configured));
+        if (data.jobs) setSavedJobs(data.jobs);
+        if (Array.isArray(data.projects)) setR2Projects(data.projects);
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, []);
+
   async function saveManifestDraftToR2(nextManifest: ReelManifest) {
+    upsertLocalManifest(nextManifest);
     try {
       const res = await fetch("/api/jobs", {
         method: "POST",
@@ -243,24 +300,47 @@ export default function StudioPage() {
 
   async function loadSavedJobFromR2(jobId: string) {
     if (!jobId) return;
-    setBusyMsg(`Restoring saved draft ${jobId} from R2 (0 tokens)...`);
+    // Check local history first if R2 is not configured
+    const localMatch = localManifests.find((m) => m.jobId === jobId);
+    if (!r2Configured && localMatch) {
+      setManifest(localMatch);
+      setTopic(localMatch.topicTitle || "");
+      if (localMatch.stylePreset) setStylePreset(localMatch.stylePreset);
+      if (localMatch.customArtDirection) {
+        setCustomArtDirection(localMatch.customArtDirection);
+      }
+      setActiveTab("director");
+      showToast("Restored project from local cache (0 tokens used).");
+      return;
+    }
+
+    setBusyMsg(`Restoring saved project ${jobId} (0 tokens)...`);
     try {
       const [jobRes, statusRes] = await Promise.all([
         fetch(`/api/jobs?jobId=${encodeURIComponent(jobId)}`),
         fetch(`/api/status/${encodeURIComponent(jobId)}`),
       ]);
+      let restoredManifest: ReelManifest | null = null;
       if (jobRes.ok) {
         const d = await jobRes.json();
-        if (d.manifest) {
-          setManifest(d.manifest);
-          setTopic(d.manifest.topicTitle || "");
-          if (d.manifest.stylePreset) setStylePreset(d.manifest.stylePreset);
-          if (d.manifest.customArtDirection) {
-            setCustomArtDirection(d.manifest.customArtDirection);
-          }
-          setActiveTab("director");
-          showToast("Restored saved reel from R2 (0 tokens used).");
+        if (d.manifest) restoredManifest = d.manifest;
+      }
+      if (!restoredManifest && localMatch) {
+        restoredManifest = localMatch;
+      }
+      if (restoredManifest) {
+        setManifest(restoredManifest);
+        setTopic(restoredManifest.topicTitle || "");
+        if (restoredManifest.stylePreset) {
+          setStylePreset(restoredManifest.stylePreset);
         }
+        if (restoredManifest.customArtDirection) {
+          setCustomArtDirection(restoredManifest.customArtDirection);
+        }
+        setActiveTab("director");
+        showToast("Restored saved project from cache (0 tokens used).");
+      } else {
+        setErrorMsg(`Manifest for ${jobId} was not found in R2 or local cache.`);
       }
       if (statusRes.ok) {
         const st = await statusRes.json();
@@ -273,6 +353,105 @@ export default function StudioPage() {
     } finally {
       setBusyMsg("");
     }
+  }
+
+  async function handleDeleteProject(
+    jobId: string,
+    storageSource: "r2" | "local"
+  ) {
+    setErrorMsg("");
+    // Remove from local history too
+    setLocalManifests((prev) => {
+      const next = prev.filter((m) => m.jobId !== jobId);
+      try {
+        localStorage.setItem(LOCAL_PROJECTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+
+    if (storageSource === "local" || !r2Configured) {
+      showToast(`Deleted local project ${jobId}.`);
+      return;
+    }
+
+    const res = await fetch("/api/jobs", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_project", jobId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Failed to delete project from R2.");
+      return;
+    }
+    if (data.r2Usage) setR2Usage(data.r2Usage);
+    setR2Projects((prev) => prev.filter((p) => p.jobId !== jobId));
+    setSavedJobs((prev) => prev.filter((j) => j.jobId !== jobId));
+    showToast(
+      `Deleted project ${jobId} · Reclaimed ${formatBytes(data.freedBytes || 0)}.`
+    );
+  }
+
+  async function handlePruneMp4(jobId: string) {
+    setErrorMsg("");
+    const res = await fetch("/api/jobs", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "prune_mp4", jobId }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Failed to prune MP4.");
+      return;
+    }
+    if (data.r2Usage) setR2Usage(data.r2Usage);
+    showToast(
+      `Pruned MP4 (${formatBytes(data.freedBytes || 0)} freed) — storyboard & stills kept reusable.`
+    );
+    await loadProjectsHistory(true);
+  }
+
+  async function handleClearTrendsCache() {
+    setErrorMsg("");
+    const res = await fetch("/api/jobs", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "clear_cache" }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Failed to clear trends cache.");
+      return;
+    }
+    if (data.r2Usage) setR2Usage(data.r2Usage);
+    showToast(
+      `Cleared ${data.deletedCount || 0} cached feeds (${formatBytes(
+        data.freedBytes || 0
+      )} freed).`
+    );
+  }
+
+  async function handlePruneOldestMp4s(keepLatest: number) {
+    setErrorMsg("");
+    const res = await fetch("/api/jobs", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "prune_oldest_mp4s", keepLatest }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setErrorMsg(data.error || "Failed to prune older MP4s.");
+      return;
+    }
+    if (data.r2Usage) setR2Usage(data.r2Usage);
+    showToast(
+      `Pruned ${data.deletedCount || 0} old MP4 renders (${formatBytes(
+        data.freedBytes || 0
+      )} freed) · All drafts & stills kept.`
+    );
+    await loadProjectsHistory(true);
   }
 
   async function bootstrapAuthedSession() {
@@ -309,6 +488,13 @@ export default function StudioPage() {
           setCharacters(parsedChars);
         }
       }
+      const rawProjects = localStorage.getItem(LOCAL_PROJECTS_STORAGE_KEY);
+      if (rawProjects) {
+        const parsedProjects = JSON.parse(rawProjects);
+        if (Array.isArray(parsedProjects)) {
+          setLocalManifests(parsedProjects);
+        }
+      }
     } catch {
       // Ignore corrupt local state
     }
@@ -341,7 +527,9 @@ export default function StudioPage() {
     }
     if (jRes.ok) {
       const jd = await jRes.json();
+      setR2Configured(Boolean(jd.r2Configured));
       if (jd.jobs) setSavedJobs(jd.jobs);
+      if (jd.r2Usage) setR2Usage(jd.r2Usage);
     }
     if (cRes.ok) {
       const cd = await cRes.json();
@@ -366,6 +554,12 @@ export default function StudioPage() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (authed && activeTab === "projects") {
+      void loadProjectsHistory(false);
+    }
+  }, [authed, activeTab, loadProjectsHistory]);
 
   useEffect(() => {
     if (!renderStatus || renderStatus.videoReady) return;
@@ -484,10 +678,14 @@ export default function StudioPage() {
           filename: file.name,
           contentType: file.type || "image/png",
           kind: "character_ref",
+          fileSizeBytes: file.size,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload URL failed");
+      if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+        throw new Error(data.error || "Upload URL failed");
+      }
       const putRes = await fetch(data.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": file.type || "image/png" },
@@ -549,6 +747,7 @@ export default function StudioPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Script generation error");
       setManifest(data.manifest);
+      upsertLocalManifest(data.manifest);
       setSessionApiCalls((c) => c + 1);
       showToast(
         `Storyboard ready (${data.manifest.scenes.length} scenes via ${data.modelUsed}).`
@@ -584,11 +783,26 @@ export default function StudioPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Visual generation error");
+      if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+        throw new Error(data.error || "Visual generation error");
+      }
       setImagenPreviews((prev) => ({
         ...prev,
         [sceneId]: data.previewDataUrl,
       }));
+      const prevUsage = manifest.usage;
+      const nextModels = Array.from(
+        new Set([...(prevUsage?.imageModelsUsed || []), data.modelUsed].filter(Boolean))
+      );
+      const nextProviders = Array.from(
+        new Set(
+          [
+            ...(prevUsage?.imageProvidersUsed || []),
+            data.providerUsed || settings.imageProvider,
+          ].filter(Boolean)
+        )
+      );
       const nextManifest: ReelManifest = {
         ...manifest,
         assetKeys: {
@@ -597,6 +811,23 @@ export default function StudioPage() {
             ...manifest.assetKeys.imagenStills,
             [sceneId]: data.r2Key,
           },
+        },
+        usage: {
+          textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
+          imageModelsUsed: nextModels,
+          imageProvidersUsed: nextProviders,
+          voiceEngineUsed: prevUsage?.voiceEngineUsed,
+          videoEngineUsed: prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
+          freeTierOnly:
+            data.providerUsed === "gemini_paid_api"
+              ? false
+              : prevUsage?.freeTierOnly ?? manifest.settings.freeKeyOnlyMode,
+          scriptCalls: prevUsage?.scriptCalls ?? 1,
+          imageApiCalls: (prevUsage?.imageApiCalls ?? 0) + 1,
+          flowManualUploads: prevUsage?.flowManualUploads ?? 0,
+          renderRuns: prevUsage?.renderRuns ?? 0,
+          lastRenderedAt: prevUsage?.lastRenderedAt,
+          usedGoogleSearchGrounding: prevUsage?.usedGoogleSearchGrounding ?? false,
         },
       };
       setManifest(nextManifest);
@@ -650,6 +881,7 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
         setErrorMsg(data.error || `Failed on ${sc.id}`);
         break;
       }
@@ -657,6 +889,7 @@ export default function StudioPage() {
         ...prev,
         [sc.id]: data.previewDataUrl,
       }));
+      const prevUsage = currentManifest.usage;
       currentManifest = {
         ...currentManifest,
         assetKeys: {
@@ -665,6 +898,40 @@ export default function StudioPage() {
             ...currentManifest.assetKeys.imagenStills,
             [sc.id]: data.r2Key,
           },
+        },
+        usage: {
+          textModelUsed:
+            prevUsage?.textModelUsed || currentManifest.settings.textModel,
+          imageModelsUsed: Array.from(
+            new Set(
+              [...(prevUsage?.imageModelsUsed || []), data.modelUsed].filter(
+                Boolean
+              )
+            )
+          ),
+          imageProvidersUsed: Array.from(
+            new Set(
+              [
+                ...(prevUsage?.imageProvidersUsed || []),
+                data.providerUsed || settings.imageProvider,
+              ].filter(Boolean)
+            )
+          ),
+          voiceEngineUsed: prevUsage?.voiceEngineUsed,
+          videoEngineUsed:
+            prevUsage?.videoEngineUsed || currentManifest.settings.videoEngine,
+          freeTierOnly:
+            data.providerUsed === "gemini_paid_api"
+              ? false
+              : prevUsage?.freeTierOnly ??
+                currentManifest.settings.freeKeyOnlyMode,
+          scriptCalls: prevUsage?.scriptCalls ?? 1,
+          imageApiCalls: (prevUsage?.imageApiCalls ?? 0) + 1,
+          flowManualUploads: prevUsage?.flowManualUploads ?? 0,
+          renderRuns: prevUsage?.renderRuns ?? 0,
+          lastRenderedAt: prevUsage?.lastRenderedAt,
+          usedGoogleSearchGrounding:
+            prevUsage?.usedGoogleSearchGrounding ?? false,
         },
       };
       setManifest(currentManifest);
@@ -690,10 +957,14 @@ export default function StudioPage() {
           filename: file.name,
           contentType: file.type || "application/octet-stream",
           kind,
+          fileSizeBytes: file.size,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload URL failed");
+      if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+        throw new Error(data.error || "Upload URL failed");
+      }
       const putRes = await fetch(data.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": file.type || "application/octet-stream" },
@@ -704,19 +975,22 @@ export default function StudioPage() {
       if (kind === "custom_bgm") {
         setCustomBgmKey(data.key);
         if (manifest) {
-          setManifest({
+          const nextManifest: ReelManifest = {
             ...manifest,
             audio: {
               ...manifest.audio,
               mode: "custom_r2_mp3",
               trackKey: data.key,
             },
-          });
+          };
+          setManifest(nextManifest);
+          void saveManifestDraftToR2(nextManifest);
         }
         showToast(`Uploaded audio track ${file.name} to R2.`);
       } else if (kind === "flow_image" && sceneId && manifest) {
         const localUrl = URL.createObjectURL(file);
         setImagenPreviews((prev) => ({ ...prev, [sceneId]: localUrl }));
+        const prevUsage = manifest.usage;
         const nextManifest: ReelManifest = {
           ...manifest,
           assetKeys: {
@@ -726,11 +1000,34 @@ export default function StudioPage() {
               [sceneId]: data.key,
             },
           },
+          usage: {
+            textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
+            imageModelsUsed: prevUsage?.imageModelsUsed || [],
+            imageProvidersUsed: Array.from(
+              new Set([
+                ...(prevUsage?.imageProvidersUsed || []),
+                "flow_manual_only",
+              ])
+            ),
+            voiceEngineUsed: prevUsage?.voiceEngineUsed,
+            videoEngineUsed:
+              prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
+            freeTierOnly:
+              prevUsage?.freeTierOnly ?? manifest.settings.freeKeyOnlyMode,
+            scriptCalls: prevUsage?.scriptCalls ?? 1,
+            imageApiCalls: prevUsage?.imageApiCalls ?? 0,
+            flowManualUploads: (prevUsage?.flowManualUploads ?? 0) + 1,
+            renderRuns: prevUsage?.renderRuns ?? 0,
+            lastRenderedAt: prevUsage?.lastRenderedAt,
+            usedGoogleSearchGrounding:
+              prevUsage?.usedGoogleSearchGrounding ?? false,
+          },
         };
         setManifest(nextManifest);
         void saveManifestDraftToR2(nextManifest);
         showToast(`Staged ${file.name} for ${sceneId}.`);
       } else if (kind === "flow_clip" && sceneId && manifest) {
+        const prevUsage = manifest.usage;
         const nextManifest: ReelManifest = {
           ...manifest,
           assetKeys: {
@@ -739,6 +1036,28 @@ export default function StudioPage() {
               ...manifest.assetKeys.flowClips,
               [sceneId]: data.key,
             },
+          },
+          usage: {
+            textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
+            imageModelsUsed: prevUsage?.imageModelsUsed || [],
+            imageProvidersUsed: Array.from(
+              new Set([
+                ...(prevUsage?.imageProvidersUsed || []),
+                "flow_manual_only",
+              ])
+            ),
+            voiceEngineUsed: prevUsage?.voiceEngineUsed,
+            videoEngineUsed:
+              prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
+            freeTierOnly:
+              prevUsage?.freeTierOnly ?? manifest.settings.freeKeyOnlyMode,
+            scriptCalls: prevUsage?.scriptCalls ?? 1,
+            imageApiCalls: prevUsage?.imageApiCalls ?? 0,
+            flowManualUploads: (prevUsage?.flowManualUploads ?? 0) + 1,
+            renderRuns: prevUsage?.renderRuns ?? 0,
+            lastRenderedAt: prevUsage?.lastRenderedAt,
+            usedGoogleSearchGrounding:
+              prevUsage?.usedGoogleSearchGrounding ?? false,
           },
         };
         setManifest(nextManifest);
@@ -763,7 +1082,14 @@ export default function StudioPage() {
         body: JSON.stringify({ ...manifest, settings }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Dispatch failed");
+      if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+        throw new Error(data.error || "Dispatch failed");
+      }
+      if (data.manifest) {
+        setManifest(data.manifest);
+        upsertLocalManifest(data.manifest);
+      }
       setRenderStatus({
         jobId: data.jobId,
         stage: "queued",
@@ -833,6 +1159,7 @@ export default function StudioPage() {
             [
               ["discovery", "Discover"],
               ["director", "Director"],
+              ["projects", "Projects"],
               ["characters", "Characters"],
               ["freeapi", "Free API"],
             ] as const
@@ -909,6 +1236,25 @@ export default function StudioPage() {
               {settings.cinematic.targetFps}fps
             </span>
           </span>
+          {r2Configured && r2Usage && (
+            <>
+              <span className="text-white/15">/</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("projects")}
+                className={`font-mono tabular-nums transition-colors ${
+                  r2Usage.guardStatus === "blocked"
+                    ? "text-red-400 font-semibold"
+                    : r2Usage.guardStatus === "warning"
+                    ? "text-tungsten font-semibold"
+                    : "text-[#a1a7b3] hover:text-white"
+                }`}
+              >
+                R2: {formatBytes(r2Usage.totalBytes)} / 10 GB (
+                {r2Usage.percentUsed.toFixed(1)}%)
+              </button>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
@@ -919,7 +1265,7 @@ export default function StudioPage() {
               className="rounded-md bg-panel border border-white/15 px-2.5 py-1 text-[11.5px] text-emerald-400 max-w-[220px] focus:outline-none focus:border-tungsten"
             >
               <option value="">
-                Restore R2 Draft ({savedJobs.length})...
+                Quick Restore Draft ({savedJobs.length})...
               </option>
               {savedJobs.map((j) => (
                 <option key={j.jobId} value={j.jobId}>
@@ -1035,6 +1381,40 @@ export default function StudioPage() {
             trends={trends}
             onOpenStory={handleOpenStoryFromDiscovery}
             onStartOriginalStory={() => setActiveTab("director")}
+          />
+        )}
+
+        {activeTab === "projects" && (
+          <ProjectsHistoryView
+            projects={(() => {
+              const r2Ids = new Set(r2Projects.map((p) => p.jobId));
+              const localOnly = localManifests
+                .filter((m) => !r2Ids.has(m.jobId))
+                .map((m) => buildLocalProjectHistoryItem(m, renderStatus));
+              if (
+                manifest &&
+                !r2Ids.has(manifest.jobId) &&
+                !localOnly.some((p) => p.jobId === manifest.jobId)
+              ) {
+                localOnly.unshift(
+                  buildLocalProjectHistoryItem(manifest, renderStatus)
+                );
+              }
+              return [...r2Projects, ...localOnly].sort((a, b) =>
+                b.createdAt.localeCompare(a.createdAt)
+              );
+            })()}
+            r2Usage={r2Usage}
+            r2Configured={r2Configured}
+            loading={loadingProjects}
+            activeJobId={manifest?.jobId}
+            onRefresh={(force) => void loadProjectsHistory(force)}
+            onOpenProject={(id) => void loadSavedJobFromR2(id)}
+            onDeleteProject={handleDeleteProject}
+            onPruneMp4={handlePruneMp4}
+            onClearTrendsCache={handleClearTrendsCache}
+            onPruneOldestMp4s={handlePruneOldestMp4s}
+            onCreateNew={() => setActiveTab("director")}
           />
         )}
 

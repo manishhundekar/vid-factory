@@ -6,7 +6,13 @@ import {
   isRetiredOrUnsupportedModel,
   normalizeModelId,
 } from "@/lib/geminiModels";
-import { getAdminSettings, isR2Configured, putBufferToR2 } from "@/lib/r2";
+import {
+  assertR2WriteAllowed,
+  getAdminSettings,
+  isR2Configured,
+  putBufferToR2,
+  R2GuardrailError,
+} from "@/lib/r2";
 
 export async function POST(req: Request) {
   const authed = await isAdminAuthenticated();
@@ -41,6 +47,10 @@ export async function POST(req: Request) {
 
     // Option 1: Free Hugging Face Space Worker (FLUX.1 / Cartoon SDXL — ₹0)
     if (activeProvider === "hf_free_worker") {
+      if (isR2Configured()) {
+        await assertR2WriteAllowed(2_000_000);
+      }
+
       const hfUrl = process.env.HF_SPACE_URL?.trim();
       if (!hfUrl) {
         return NextResponse.json(
@@ -101,6 +111,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         r2Key,
         modelUsed: "hf-free-worker",
+        providerUsed: "hf_free_worker",
         previewDataUrl: `data:${mimeType};base64,${hfData.imageBase64}`,
       });
     }
@@ -124,6 +135,10 @@ export async function POST(req: Request) {
         { error: "GEMINI_API_KEY is not configured" },
         { status: 400 }
       );
+    }
+
+    if (isR2Configured()) {
+      await assertR2WriteAllowed(2_000_000);
     }
 
     const cleanedOverride = normalizeModelId(overrideModel || "");
@@ -175,9 +190,16 @@ export async function POST(req: Request) {
     return NextResponse.json({
       r2Key,
       modelUsed: modelId,
+      providerUsed: "gemini_paid_api",
       previewDataUrl: `data:${mimeType};base64,${b64}`,
     });
   } catch (err) {
+    if (err instanceof R2GuardrailError) {
+      return NextResponse.json(
+        { error: err.message, guardrailBlocked: true, r2Usage: err.usage },
+        { status: 507 }
+      );
+    }
     const msg = err instanceof Error ? err.message : "Image generation failed";
     const status =
       msg.includes("402") || msg.includes("RESOURCE_EXHAUSTED")

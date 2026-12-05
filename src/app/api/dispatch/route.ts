@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { isR2Configured, putJsonToR2 } from "@/lib/r2";
+import {
+  assertR2WriteAllowed,
+  getJsonFromR2,
+  isR2Configured,
+  putJsonToR2,
+  R2GuardrailError,
+} from "@/lib/r2";
 import { ReelManifestSchema } from "@/lib/timelineSchema";
 
 async function triggerGitHubActions(jobId: string, manifestKey: string) {
@@ -78,7 +84,42 @@ export async function POST(req: Request) {
   }
 
   try {
-    const manifest = ReelManifestSchema.parse(await req.json());
+    // Reserve ~25 MB headroom for rendered 1080x1920 MP4 output before triggering workers
+    await assertR2WriteAllowed(25_000_000);
+
+    const parsed = ReelManifestSchema.parse(await req.json());
+    const nowIso = new Date().toISOString();
+    const voiceLabel =
+      parsed.settings.voiceProfile === "hindi_kokoro"
+        ? `Hindi · Kokoro (${parsed.settings.kokoroHindiVoice})`
+        : `Kannada · ${parsed.settings.kannadaEngine}`;
+
+    const manifest = {
+      ...parsed,
+      usage: {
+        textModelUsed: parsed.usage?.textModelUsed || parsed.settings.textModel,
+        imageModelsUsed: parsed.usage?.imageModelsUsed || [],
+        imageProvidersUsed:
+          parsed.usage?.imageProvidersUsed &&
+          parsed.usage.imageProvidersUsed.length > 0
+            ? parsed.usage.imageProvidersUsed
+            : [parsed.settings.imageProvider],
+        voiceEngineUsed: voiceLabel,
+        videoEngineUsed: parsed.settings.videoEngine,
+        freeTierOnly:
+          typeof parsed.usage?.freeTierOnly === "boolean"
+            ? parsed.usage.freeTierOnly
+            : parsed.settings.freeKeyOnlyMode,
+        scriptCalls: parsed.usage?.scriptCalls ?? 1,
+        imageApiCalls: parsed.usage?.imageApiCalls ?? 0,
+        flowManualUploads: parsed.usage?.flowManualUploads ?? 0,
+        renderRuns: (parsed.usage?.renderRuns ?? 0) + 1,
+        lastRenderedAt: nowIso,
+        usedGoogleSearchGrounding:
+          parsed.usage?.usedGoogleSearchGrounding ?? false,
+      },
+    };
+
     const manifestKey = `jobs/${manifest.jobId}/manifest.json`;
     const statusKey = `jobs/${manifest.jobId}/status.json`;
 
@@ -90,8 +131,26 @@ export async function POST(req: Request) {
       engine: manifest.settings.videoEngine,
       voiceProfile: manifest.settings.voiceProfile,
       executionTarget: manifest.settings.executionTarget,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
+
+    // Keep jobs/index.json updated so dispatched renders always appear in Projects History
+    const existing =
+      (await getJsonFromR2<Array<Record<string, unknown>>>("jobs/index.json")) ||
+      [];
+    const updatedIndex = [
+      {
+        jobId: manifest.jobId,
+        topicTitle: manifest.topicTitle,
+        createdAt: manifest.createdAt,
+        voiceProfile: manifest.settings.voiceProfile,
+        videoEngine: manifest.settings.videoEngine,
+        sceneCount: manifest.scenes.length,
+        imageCount: Object.keys(manifest.assetKeys?.imagenStills || {}).length,
+      },
+      ...existing.filter((j) => j.jobId !== manifest.jobId),
+    ].slice(0, 50);
+    await putJsonToR2("jobs/index.json", updatedIndex).catch(() => {});
 
     const target = manifest.settings.executionTarget;
     const dispatchedTo: string[] = [];
@@ -126,8 +185,15 @@ export async function POST(req: Request) {
       jobId: manifest.jobId,
       dispatchedTo,
       manifestKey,
+      manifest,
     });
   } catch (err) {
+    if (err instanceof R2GuardrailError) {
+      return NextResponse.json(
+        { error: err.message, guardrailBlocked: true, r2Usage: err.usage },
+        { status: 507 }
+      );
+    }
     const msg = err instanceof Error ? err.message : "Dispatch failed";
     return NextResponse.json({ error: msg }, { status: 500 });
   }

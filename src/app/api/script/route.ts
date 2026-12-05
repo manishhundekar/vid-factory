@@ -57,7 +57,7 @@ async function generateWithFallback(
             responseMimeType: "application/json",
           },
         });
-        if (res.text) return { response: res, modelUsed: model };
+        if (res.text) return { response: res, modelUsed: model, usedSearch: true };
       } catch (searchErr) {
         lastError = searchErr;
         // Fall through immediately to plain JSON generation without googleSearch
@@ -72,7 +72,7 @@ async function generateWithFallback(
           responseMimeType: "application/json",
         },
       });
-      if (res.text) return { response: res, modelUsed: model };
+      if (res.text) return { response: res, modelUsed: model, usedSearch: false };
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -178,7 +178,7 @@ export async function POST(req: Request) {
     );
 
     // Avoid googleSearch tool in Free-Key-Only mode because free tier search grounding frequently triggers 429 RESOURCE_EXHAUSTED
-    const { response, modelUsed } = await generateWithFallback(
+    const { response, modelUsed, usedSearch } = await generateWithFallback(
       ai,
       candidateModels,
       prompt,
@@ -188,6 +188,11 @@ export async function POST(req: Request) {
     const rawText = stripJsonFences(response.text || "{}");
     const generated = JSON.parse(rawText);
     const jobId = `reel_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const voiceLabel =
+      settings.voiceProfile === "hindi_kokoro"
+        ? `Hindi · Kokoro (${settings.kokoroHindiVoice})`
+        : `Kannada · ${settings.kannadaEngine}`;
 
     const manifest = ReelManifestSchema.parse({
       ...generated,
@@ -207,6 +212,19 @@ export async function POST(req: Request) {
         ...settings,
         textModel: modelUsed,
         freeKeyOnlyMode: enforceFree,
+      },
+      usage: {
+        textModelUsed: modelUsed,
+        imageModelsUsed: [],
+        imageProvidersUsed: [settings.imageProvider],
+        voiceEngineUsed: voiceLabel,
+        videoEngineUsed: settings.videoEngine,
+        freeTierOnly: enforceFree,
+        scriptCalls: 1,
+        imageApiCalls: 0,
+        flowManualUploads: 0,
+        renderRuns: 0,
+        usedGoogleSearchGrounding: usedSearch,
       },
     });
 
@@ -229,7 +247,7 @@ export async function POST(req: Request) {
           imageCount: 0,
         },
         ...existing.filter((j) => j.jobId !== manifest.jobId),
-      ].slice(0, 20);
+      ].slice(0, 50);
       await putJsonToR2("jobs/index.json", updated).catch(() => {});
     }
 
