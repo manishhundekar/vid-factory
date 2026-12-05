@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/creativeCatalog";
 import { isFreeTierModel, ModelOption } from "@/lib/geminiModels";
 import { ReelManifest, ReelScene } from "@/lib/timelineSchema";
+import { RenderProgressTracker } from "./RenderProgressTracker";
 
 interface DirectorWorkspaceProps {
   settings: AdminSettings;
@@ -33,11 +35,9 @@ interface DirectorWorkspaceProps {
   sceneCountHint: "quick" | "auto" | "story";
   onSceneCountHintChange: (val: "quick" | "auto" | "story") => void;
   freeKeyOnlyMode: boolean;
-  onToggleFreeKeyOnly: (val: boolean) => void;
   characters: CharacterProfile[];
   activeCastIds: string[];
   onToggleActiveCast: (charId: string) => void;
-  onGoToCharacters: () => void;
   onGoToDiscovery: () => void;
   topic: string;
   onTopicChange: (val: string) => void;
@@ -112,11 +112,9 @@ export function DirectorWorkspace({
   sceneCountHint,
   onSceneCountHintChange,
   freeKeyOnlyMode,
-  onToggleFreeKeyOnly,
   characters,
   activeCastIds,
   onToggleActiveCast,
-  onGoToCharacters,
   onGoToDiscovery,
   topic,
   onTopicChange,
@@ -145,6 +143,9 @@ export function DirectorWorkspace({
   renderStatus,
   onCopyFeedback,
 }: DirectorWorkspaceProps) {
+  const [mobilePane, setMobilePane] = useState<"brief" | "stage" | "inspector">(
+    "brief"
+  );
   const [leftTab, setLeftTab] = useState<"brief" | "voiceover" | "audio">(
     "brief"
   );
@@ -312,53 +313,60 @@ export function DirectorWorkspace({
     .filter(Boolean).length;
 
   return (
-    <div className="flex flex-col min-h-[calc(100vh-96px)]">
-      {/* Style Preset Switcher Bar */}
-      <div className="px-5 py-2.5 bg-panel border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[#a1a7b3] mr-1">
-            Visual World:
-          </span>
-          {VIDEO_STYLE_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => onStylePresetChange(preset.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
-                stylePreset === preset.id
-                  ? "bg-tungsten/15 border-tungsten/55 text-white font-semibold"
-                  : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:text-white hover:border-white/15"
-              }`}
-            >
-              {preset.shortLabel}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400 cursor-pointer select-none whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={freeKeyOnlyMode}
-              onChange={(e) => onToggleFreeKeyOnly(e.target.checked)}
-              className="accent-emerald-500"
-            />
-            100% Free Key Guard
-          </label>
+    <div className="flex flex-col min-h-[calc(100vh-54px)]">
+      {/* Compact Visual Style Strip (Scrollable on Mobile — No Free Toggle Clutter) */}
+      <div className="px-3.5 sm:px-5 py-2 bg-panel border-b border-white/[0.07] flex items-center gap-2 overflow-x-auto">
+        <span className="text-[11px] font-semibold text-[#8b92a1] shrink-0">
+          Style:
+        </span>
+        {VIDEO_STYLE_PRESETS.map((preset) => (
           <button
+            key={preset.id}
             type="button"
-            onClick={onGoToCharacters}
-            className="px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-white/25 text-xs font-medium text-white transition-colors whitespace-nowrap"
+            onClick={() => onStylePresetChange(preset.id)}
+            className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              stylePreset === preset.id
+                ? "bg-tungsten/15 border-tungsten/55 text-white font-semibold"
+                : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:text-white hover:border-white/15"
+            }`}
           >
-            Cast ({characters.length})
+            {preset.shortLabel}
           </button>
-        </div>
+        ))}
       </div>
 
-      {/* 3-Pane NLE Studio Canvas */}
+      {/* Mobile Pane Switcher (< lg) */}
+      <div className="lg:hidden sticky top-[54px] z-30 bg-panel border-b border-white/[0.08] grid grid-cols-3 text-xs">
+        {(
+          [
+            ["brief", "1. Script"],
+            ["stage", `2. Preview (${scenes.length})`],
+            ["inspector", "3. Scene"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setMobilePane(id)}
+            className={`py-2.5 text-center font-semibold border-b-2 transition-colors ${
+              mobilePane === id
+                ? "border-tungsten text-white bg-surface/50"
+                : "border-transparent text-[#8b92a1]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* 3-Pane NLE Studio Canvas (Responsive: tabbed on mobile, 3-pane on lg+) */}
       <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)_350px] flex-1">
         {/* LEFT RAIL: Brief & Style | Voiceover | Audio & Copy */}
-        <aside className="bg-panel border-b lg:border-b-0 lg:border-r border-white/[0.07] flex flex-col min-w-0">
+        <aside
+          className={`${
+            mobilePane === "brief" ? "flex" : "hidden lg:flex"
+          } bg-panel border-b lg:border-b-0 lg:border-r border-white/[0.07] flex-col min-w-0`}
+        >
           <div className="flex items-center gap-5 px-4 border-b border-white/[0.07]">
             {(
               [
@@ -427,13 +435,12 @@ export function DirectorWorkspace({
                   <span className="font-medium text-[#a1a7b3]">
                     Include Cast Characters
                   </span>
-                  <button
-                    type="button"
-                    onClick={onGoToCharacters}
+                  <Link
+                    href="/admin"
                     className="text-[11px] text-[#a1a7b3] hover:text-white"
                   >
-                    + Manage
-                  </button>
+                    Manage in Settings
+                  </Link>
                 </div>
                 <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-0.5">
                   {characters.map((ch) => {
@@ -757,8 +764,12 @@ export function DirectorWorkspace({
         </aside>
 
         {/* CENTER STAGE: 9:16 Vertical Preview Monitor + Flexible Timeline + Render Dock */}
-        <section className="bg-canvas flex flex-col justify-between min-w-0">
-          <div className="flex-1 flex flex-col items-center justify-center px-5 py-5">
+        <section
+          className={`${
+            mobilePane === "stage" ? "flex" : "hidden lg:flex"
+          } bg-canvas flex-col justify-between min-w-0`}
+        >
+          <div className="flex-1 flex flex-col items-center justify-center px-3.5 sm:px-5 py-4 sm:py-5">
             {/* Monitor Top Controls */}
             <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[#a1a7b3]">
               <div className="flex items-center gap-2">
@@ -1025,67 +1036,74 @@ export function DirectorWorkspace({
           </div>
 
           {/* Cloud Render Progress & Final Video Theater */}
-          <div className="border-t border-white/[0.07] bg-surface px-4 py-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">
-                  {renderStatus
-                    ? `Cloud Render: ${renderStatus.stage.toUpperCase()}`
-                    : "Cloud Render Pipeline Ready"}
-                </div>
-                <div className="text-[11px] text-[#a1a7b3] truncate">
-                  {renderStatus
-                    ? renderStatus.message
-                    : `Engine: ${settings.videoEngine} · Target: ${settings.executionTarget}`}
-                </div>
-              </div>
-
-              {renderStatus && (
-                <div className="flex items-center gap-3 flex-1 max-w-[260px]">
-                  <div className="flex-1 h-1.5 rounded-full bg-inputbg overflow-hidden">
-                    <div
-                      className="h-full bg-tungsten transition-all"
-                      style={{ width: `${renderStatus.progress}%` }}
-                    />
+          <div className="border-t border-white/[0.07] bg-surface px-3.5 sm:px-4 py-3.5 space-y-3">
+            {renderStatus ? (
+              <RenderProgressTracker
+                jobId={renderStatus.jobId}
+                title={manifest?.topicTitle || renderStatus.jobId}
+                stage={renderStatus.stage}
+                progress={renderStatus.progress}
+                message={renderStatus.message}
+                videoReady={renderStatus.videoReady}
+                downloadUrl={renderStatus.downloadUrl}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white">
+                    Cloud Render Pipeline Ready
                   </div>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-tungsten">
-                    {renderStatus.progress}%
-                  </span>
+                  <div className="text-[11px] text-[#a1a7b3] truncate">
+                    Engine: {settings.videoEngine} · Target:{" "}
+                    {settings.executionTarget}
+                  </div>
                 </div>
-              )}
-
-              <button
-                type="button"
-                onClick={onDispatchRender}
-                disabled={!manifest || Boolean(busyMsg)}
-                className="px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                <Rocket className="w-3.5 h-3.5" /> Dispatch Cloud Render
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={onDispatchRender}
+                  disabled={!manifest || Boolean(busyMsg)}
+                  className="w-full sm:w-auto px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <Rocket className="w-3.5 h-3.5" /> Dispatch Cloud Render
+                </button>
+              </div>
+            )}
 
             {renderStatus?.videoReady && renderStatus.downloadUrl && (
-              <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-white/[0.08]">
+              <div className="flex flex-col sm:flex-row items-center gap-4 pt-2">
                 <video
+                  key={renderStatus.downloadUrl}
                   src={renderStatus.downloadUrl}
                   controls
-                  className="w-[150px] aspect-[9/16] rounded-lg border border-white/15 bg-black"
+                  playsInline
+                  preload="metadata"
+                  className="w-[180px] sm:w-[150px] aspect-[9/16] rounded-lg border border-white/15 bg-black"
                 />
-                <div className="space-y-2.5 flex-1 min-w-[200px]">
+                <div className="space-y-2.5 flex-1 min-w-0 text-center sm:text-left">
                   <div className="text-sm font-display font-bold text-emerald-400">
                     Final 9:16 Master Ready
                   </div>
                   <p className="text-xs text-[#a1a7b3]">
                     Job <span className="font-mono">{renderStatus.jobId}</span>{" "}
-                    finished rendering and is cached in Cloudflare R2.
+                    finished rendering and is ready to watch or download.
                   </p>
-                  <a
-                    href={renderStatus.downloadUrl}
-                    download={`${renderStatus.jobId}.mp4`}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-display font-bold text-white transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download 9:16 Reel MP4
-                  </a>
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <a
+                      href={`${renderStatus.downloadUrl}?download=1`}
+                      download={`${renderStatus.jobId}.mp4`}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-display font-bold text-white transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Download 9:16 MP4
+                    </a>
+                    <button
+                      type="button"
+                      onClick={onDispatchRender}
+                      disabled={!manifest || Boolean(busyMsg)}
+                      className="px-3 py-2 rounded-md bg-panel border border-white/15 hover:border-tungsten text-xs font-medium text-white"
+                    >
+                      Re-Render
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1093,7 +1111,11 @@ export function DirectorWorkspace({
         </section>
 
         {/* RIGHT INSPECTOR: Scene Layout, Cast, Camera/SFX & Zero-Cost Asset Staging */}
-        <aside className="bg-panel border-t lg:border-t-0 lg:border-l border-white/[0.07] flex flex-col min-w-0">
+        <aside
+          className={`${
+            mobilePane === "inspector" ? "flex" : "hidden lg:flex"
+          } bg-panel border-t lg:border-t-0 lg:border-l border-white/[0.07] flex-col min-w-0`}
+        >
           <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between">
             <span className="text-xs font-semibold text-white">
               Scene &amp; Media Inspector

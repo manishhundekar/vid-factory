@@ -9,7 +9,6 @@ import {
 } from "@/lib/projectHistory";
 import {
   clearTrendsCacheInR2,
-  createPresignedGetUrl,
   createUnconfiguredUsageSummary,
   deleteProjectFromR2,
   getJsonFromR2,
@@ -68,17 +67,15 @@ async function hydrateProjectItem(
   indexed: SavedJobSummary | undefined,
   storage: R2ProjectStorage | undefined
 ): Promise<ProjectHistoryItem> {
-  const [manifest, statusObj, downloadUrl] = await Promise.all([
+  const [manifest, statusObj] = await Promise.all([
     storage?.hasManifest || indexed
       ? getJsonFromR2<ReelManifest>(`jobs/${jobId}/manifest.json`)
       : Promise.resolve(null),
     getJsonFromR2<JobStatusFile>(`jobs/${jobId}/status.json`),
-    storage?.hasRenderedMp4 && storage.renderKey
-      ? createPresignedGetUrl(storage.renderKey).catch(() => null)
-      : Promise.resolve(null),
   ]);
 
   const hasMp4 = Boolean(storage?.hasRenderedMp4);
+  const downloadUrl = hasMp4 ? `/api/video/${encodeURIComponent(jobId)}` : null;
   const rawStage = statusObj?.stage;
   const status: ProjectHistoryItem["status"] = hasMp4
     ? "ready"

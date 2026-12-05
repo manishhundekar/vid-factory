@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2, LogOut } from "lucide-react";
-import { CharacterStyleLab } from "@/components/studio/CharacterStyleLab";
+import { ArrowLeft, Loader2, LogOut, Plus, Settings } from "lucide-react";
 import { DirectorWorkspace } from "@/components/studio/DirectorWorkspace";
 import {
   DiscoveryDesk,
   FilteredStory,
   TrendsResponse,
 } from "@/components/studio/DiscoveryDesk";
-import { FreeApiGuide } from "@/components/studio/FreeApiGuide";
+import { NewProjectModal } from "@/components/studio/NewProjectModal";
 import { PasscodeGate } from "@/components/studio/PasscodeGate";
 import { ProjectsHistoryView } from "@/components/studio/ProjectsHistoryView";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
@@ -24,8 +23,6 @@ import {
 import {
   CURATED_IMAGE_MODELS,
   CURATED_TEXT_MODELS,
-  DEFAULT_FREE_TEXT_MODEL,
-  isFreeTierModel,
   ModelOption,
 } from "@/lib/geminiModels";
 import { INDIAN_STATES } from "@/lib/indiaCatalog";
@@ -41,17 +38,7 @@ const WORKSPACE_STORAGE_KEY = "reel_studio_workspace_v2";
 const CHARACTERS_STORAGE_KEY = "reel_studio_characters_v1";
 const LOCAL_PROJECTS_STORAGE_KEY = "reel_studio_projects_v1";
 
-type StudioTab = "director" | "discovery" | "projects" | "characters" | "freeapi";
-
-interface SavedJobSummary {
-  jobId: string;
-  topicTitle: string;
-  createdAt: string;
-  voiceProfile: string;
-  videoEngine: string;
-  sceneCount: number;
-  imageCount: number;
-}
+type StudioView = "projects" | "discovery" | "director";
 
 export default function StudioPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -59,7 +46,9 @@ export default function StudioPage() {
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
 
-  const [activeTab, setActiveTab] = useState<StudioTab>("director");
+  // Home page is ALWAYS Projects first
+  const [activeView, setActiveView] = useState<StudioView>("projects");
+  const [newProjectModalOpen, setNewProjectModalOpen] = useState(false);
 
   const [settings, setSettings] = useState<AdminSettings>(
     DEFAULT_ADMIN_SETTINGS
@@ -75,10 +64,8 @@ export default function StudioPage() {
     DEFAULT_ADMIN_SETTINGS.imageModel
   );
   const [modelSource, setModelSource] = useState("curated");
-  const [freeKeyOnlyMode, setFreeKeyOnlyMode] = useState(true);
-  const [sessionApiCalls, setSessionApiCalls] = useState(0);
 
-  // Flexible Creative State (Styles & Character Cast Bible)
+  // Creative State
   const [stylePreset, setStylePreset] = useState<VideoStylePreset>("cinema");
   const [customArtDirection, setCustomArtDirection] = useState(
     getStylePreset("cinema").defaultDirective
@@ -89,9 +76,8 @@ export default function StudioPage() {
   const [characters, setCharacters] =
     useState<CharacterProfile[]>(DEFAULT_CHARACTERS);
   const [activeCastIds, setActiveCastIds] = useState<string[]>(["char_aarav"]);
-  const [savingCharacters, setSavingCharacters] = useState(false);
 
-  // Multi-layer India Discovery Filters
+  // Discovery Filters
   const [selectedState, setSelectedState] = useState("national");
   const [selectedCats, setSelectedCats] = useState<string[]>([
     "breaking_policy",
@@ -106,7 +92,6 @@ export default function StudioPage() {
 
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [loadingTrends, setLoadingTrends] = useState(false);
-  const [savedJobs, setSavedJobs] = useState<SavedJobSummary[]>([]);
 
   // Projects History & R2 Free-Tier Guardrail State
   const [r2Projects, setR2Projects] = useState<ProjectHistoryItem[]>([]);
@@ -142,12 +127,54 @@ export default function StudioPage() {
     videoReady: boolean;
   } | null>(null);
 
+  const freeKeyOnlyMode = settings.freeKeyOnlyMode;
+
   function showToast(msg: string) {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((prev) => (prev === msg ? "" : prev));
     }, 3000);
   }
+
+  const upsertLocalManifest = useCallback((nextManifest: ReelManifest) => {
+    setLocalManifests((prev) => {
+      const updated = [
+        nextManifest,
+        ...prev.filter((m) => m.jobId !== nextManifest.jobId),
+      ].slice(0, 30);
+      try {
+        localStorage.setItem(
+          LOCAL_PROJECTS_STORAGE_KEY,
+          JSON.stringify(updated)
+        );
+      } catch {
+        // Ignore quota errors
+      }
+      return updated;
+    });
+  }, []);
+
+  const loadProjectsHistory = useCallback(async (forceRefresh = false) => {
+    setLoadingProjects(true);
+    try {
+      const url = `/api/jobs?details=1${forceRefresh ? "&refresh=1" : ""}`;
+      const res = await fetch(url);
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setR2Configured(Boolean(data.r2Configured));
+        if (Array.isArray(data.projects)) setR2Projects(data.projects);
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setLoadingProjects(false);
+    }
+  }, []);
 
   const loadTrends = useCallback(
     async (overrideModel?: string, forceRefresh = false) => {
@@ -175,7 +202,6 @@ export default function StudioPage() {
           throw new Error(d.error || "Failed to load filtered stories");
         }
         setTrends(await res.json());
-        if (useAiRank) setSessionApiCalls((c) => c + 1);
       } catch (err) {
         setErrorMsg(
           err instanceof Error ? err.message : "Failed to load stories"
@@ -216,7 +242,6 @@ export default function StudioPage() {
           stylePreset,
           customArtDirection,
           activeCastIds,
-          freeKeyOnlyMode,
         })
       );
     } catch {
@@ -237,62 +262,16 @@ export default function StudioPage() {
     stylePreset,
     customArtDirection,
     activeCastIds,
-    freeKeyOnlyMode,
   ]);
-
-  const upsertLocalManifest = useCallback((nextManifest: ReelManifest) => {
-    setLocalManifests((prev) => {
-      const updated = [
-        nextManifest,
-        ...prev.filter((m) => m.jobId !== nextManifest.jobId),
-      ].slice(0, 30);
-      try {
-        localStorage.setItem(
-          LOCAL_PROJECTS_STORAGE_KEY,
-          JSON.stringify(updated)
-        );
-      } catch {
-        // Ignore quota errors
-      }
-      return updated;
-    });
-  }, []);
-
-  const loadProjectsHistory = useCallback(async (forceRefresh = false) => {
-    setLoadingProjects(true);
-    try {
-      const url = `/api/jobs?details=1${forceRefresh ? "&refresh=1" : ""}`;
-      const res = await fetch(url);
-      if (res.status === 401) {
-        setAuthed(false);
-        return;
-      }
-      if (res.ok) {
-        const data = await res.json();
-        setR2Configured(Boolean(data.r2Configured));
-        if (data.jobs) setSavedJobs(data.jobs);
-        if (Array.isArray(data.projects)) setR2Projects(data.projects);
-        if (data.r2Usage) setR2Usage(data.r2Usage);
-      }
-    } catch {
-      // Non-blocking
-    } finally {
-      setLoadingProjects(false);
-    }
-  }, []);
 
   async function saveManifestDraftToR2(nextManifest: ReelManifest) {
     upsertLocalManifest(nextManifest);
     try {
-      const res = await fetch("/api/jobs", {
+      await fetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nextManifest),
       });
-      if (res.ok) {
-        const d = await res.json();
-        if (d.jobs) setSavedJobs(d.jobs);
-      }
     } catch {
       // Non-blocking R2 draft save
     }
@@ -300,7 +279,6 @@ export default function StudioPage() {
 
   async function loadSavedJobFromR2(jobId: string) {
     if (!jobId) return;
-    // Check local history first if R2 is not configured
     const localMatch = localManifests.find((m) => m.jobId === jobId);
     if (!r2Configured && localMatch) {
       setManifest(localMatch);
@@ -309,12 +287,12 @@ export default function StudioPage() {
       if (localMatch.customArtDirection) {
         setCustomArtDirection(localMatch.customArtDirection);
       }
-      setActiveTab("director");
-      showToast("Restored project from local cache (0 tokens used).");
+      setActiveView("director");
+      showToast("Opened project from local cache (0 tokens).");
       return;
     }
 
-    setBusyMsg(`Restoring saved project ${jobId} (0 tokens)...`);
+    setBusyMsg(`Opening project ${jobId} (0 tokens)...`);
     try {
       const [jobRes, statusRes] = await Promise.all([
         fetch(`/api/jobs?jobId=${encodeURIComponent(jobId)}`),
@@ -337,10 +315,10 @@ export default function StudioPage() {
         if (restoredManifest.customArtDirection) {
           setCustomArtDirection(restoredManifest.customArtDirection);
         }
-        setActiveTab("director");
-        showToast("Restored saved project from cache (0 tokens used).");
+        setActiveView("director");
+        showToast("Opened project from cache (0 tokens).");
       } else {
-        setErrorMsg(`Manifest for ${jobId} was not found in R2 or local cache.`);
+        setErrorMsg(`Manifest for ${jobId} was not found.`);
       }
       if (statusRes.ok) {
         const st = await statusRes.json();
@@ -360,7 +338,6 @@ export default function StudioPage() {
     storageSource: "r2" | "local"
   ) {
     setErrorMsg("");
-    // Remove from local history too
     setLocalManifests((prev) => {
       const next = prev.filter((m) => m.jobId !== jobId);
       try {
@@ -370,6 +347,11 @@ export default function StudioPage() {
       }
       return next;
     });
+
+    if (manifest?.jobId === jobId) {
+      setManifest(null);
+      setRenderStatus(null);
+    }
 
     if (storageSource === "local" || !r2Configured) {
       showToast(`Deleted local project ${jobId}.`);
@@ -388,9 +370,8 @@ export default function StudioPage() {
     }
     if (data.r2Usage) setR2Usage(data.r2Usage);
     setR2Projects((prev) => prev.filter((p) => p.jobId !== jobId));
-    setSavedJobs((prev) => prev.filter((j) => j.jobId !== jobId));
     showToast(
-      `Deleted project ${jobId} · Reclaimed ${formatBytes(data.freedBytes || 0)}.`
+      `Deleted project · Reclaimed ${formatBytes(data.freedBytes || 0)}.`
     );
   }
 
@@ -408,7 +389,7 @@ export default function StudioPage() {
     }
     if (data.r2Usage) setR2Usage(data.r2Usage);
     showToast(
-      `Pruned MP4 (${formatBytes(data.freedBytes || 0)} freed) — storyboard & stills kept reusable.`
+      `Pruned MP4 (${formatBytes(data.freedBytes || 0)} freed) — draft kept reusable.`
     );
     await loadProjectsHistory(true);
   }
@@ -422,7 +403,7 @@ export default function StudioPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      setErrorMsg(data.error || "Failed to clear trends cache.");
+      setErrorMsg(data.error || "Failed to clear cache.");
       return;
     }
     if (data.r2Usage) setR2Usage(data.r2Usage);
@@ -449,13 +430,12 @@ export default function StudioPage() {
     showToast(
       `Pruned ${data.deletedCount || 0} old MP4 renders (${formatBytes(
         data.freedBytes || 0
-      )} freed) · All drafts & stills kept.`
+      )} freed).`
     );
     await loadProjectsHistory(true);
   }
 
   async function bootstrapAuthedSession() {
-    let restoredTrends = false;
     try {
       const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
       if (raw) {
@@ -463,23 +443,29 @@ export default function StudioPage() {
         if (saved.topic) setTopic(saved.topic);
         if (saved.selectedHookNote) setSelectedHookNote(saved.selectedHookNote);
         if (saved.manifest) setManifest(saved.manifest);
-        if (saved.renderStatus) setRenderStatus(saved.renderStatus);
+        if (saved.renderStatus) {
+          const st = saved.renderStatus;
+          setRenderStatus({
+            ...st,
+            downloadUrl:
+              st.videoReady && st.jobId
+                ? `/api/video/${encodeURIComponent(st.jobId)}`
+                : st.downloadUrl,
+          });
+        }
         if (saved.selectedState) setSelectedState(saved.selectedState);
         if (saved.selectedCats) setSelectedCats(saved.selectedCats);
         if (saved.feedLang) setFeedLang(saved.feedLang);
         if (saved.timeWindow) setTimeWindow(saved.timeWindow);
         if (saved.viralAngle) setViralAngle(saved.viralAngle);
         if (saved.stylePreset) setStylePreset(saved.stylePreset);
-        if (saved.customArtDirection)
+        if (saved.customArtDirection) {
           setCustomArtDirection(saved.customArtDirection);
-        if (Array.isArray(saved.activeCastIds))
-          setActiveCastIds(saved.activeCastIds);
-        if (typeof saved.freeKeyOnlyMode === "boolean")
-          setFreeKeyOnlyMode(saved.freeKeyOnlyMode);
-        if (saved.trends) {
-          setTrends(saved.trends);
-          restoredTrends = true;
         }
+        if (Array.isArray(saved.activeCastIds)) {
+          setActiveCastIds(saved.activeCastIds);
+        }
+        if (saved.trends) setTrends(saved.trends);
       }
       const rawChars = localStorage.getItem(CHARACTERS_STORAGE_KEY);
       if (rawChars) {
@@ -499,11 +485,9 @@ export default function StudioPage() {
       // Ignore corrupt local state
     }
 
-    let activeModel = selectedTextModel;
-    const [sRes, mRes, jRes, cRes] = await Promise.all([
+    const [sRes, mRes, cRes] = await Promise.all([
       fetch("/api/settings"),
       fetch("/api/models"),
-      fetch("/api/jobs"),
       fetch("/api/characters"),
     ]);
 
@@ -511,12 +495,14 @@ export default function StudioPage() {
       const d = await sRes.json();
       if (d.settings) {
         setSettings(d.settings);
-        setFreeKeyOnlyMode(Boolean(d.settings.freeKeyOnlyMode));
-        if (d.settings.textModel) {
-          activeModel = d.settings.textModel;
-          setSelectedTextModel(d.settings.textModel);
-        }
+        if (d.settings.textModel) setSelectedTextModel(d.settings.textModel);
         if (d.settings.imageModel) setSelectedImageModel(d.settings.imageModel);
+        if (d.settings.defaultStylePreset) {
+          setStylePreset(d.settings.defaultStylePreset);
+          setCustomArtDirection(
+            getStylePreset(d.settings.defaultStylePreset).defaultDirective
+          );
+        }
       }
     }
     if (mRes.ok) {
@@ -525,21 +511,14 @@ export default function StudioPage() {
       if (md.imageModels?.length) setImageModels(md.imageModels);
       setModelSource(md.source || "curated");
     }
-    if (jRes.ok) {
-      const jd = await jRes.json();
-      setR2Configured(Boolean(jd.r2Configured));
-      if (jd.jobs) setSavedJobs(jd.jobs);
-      if (jd.r2Usage) setR2Usage(jd.r2Usage);
-    }
     if (cRes.ok) {
       const cd = await cRes.json();
       if (cd.characters?.length && cd.persistedInR2) {
         setCharacters(cd.characters);
       }
     }
-    if (!restoredTrends) {
-      await loadTrends(activeModel);
-    }
+
+    await loadProjectsHistory(false);
   }
 
   useEffect(() => {
@@ -555,22 +534,60 @@ export default function StudioPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Poll active render inside Director
   useEffect(() => {
-    if (authed && activeTab === "projects") {
-      void loadProjectsHistory(false);
+    if (!renderStatus || renderStatus.videoReady || renderStatus.stage === "failed") {
+      return;
     }
-  }, [authed, activeTab, loadProjectsHistory]);
-
-  useEffect(() => {
-    if (!renderStatus || renderStatus.videoReady) return;
     const timer = setInterval(async () => {
       const res = await fetch(`/api/status/${renderStatus.jobId}`);
       if (res.ok) {
-        setRenderStatus(await res.json());
+        const nextStatus = await res.json();
+        setRenderStatus(nextStatus);
+        if (nextStatus.videoReady) {
+          void loadProjectsHistory(true);
+        }
       }
     }, 4500);
     return () => clearInterval(timer);
-  }, [renderStatus]);
+  }, [renderStatus, loadProjectsHistory]);
+
+  // Combined project list (R2 + any local-only projects)
+  const allProjects = useMemo(() => {
+    const r2Ids = new Set(r2Projects.map((p) => p.jobId));
+    const localOnly = localManifests
+      .filter((m) => !r2Ids.has(m.jobId))
+      .map((m) => buildLocalProjectHistoryItem(m, renderStatus));
+    if (
+      manifest &&
+      !r2Ids.has(manifest.jobId) &&
+      !localOnly.some((p) => p.jobId === manifest.jobId)
+    ) {
+      localOnly.unshift(buildLocalProjectHistoryItem(manifest, renderStatus));
+    }
+    return [...r2Projects, ...localOnly].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }, [r2Projects, localManifests, manifest, renderStatus]);
+
+  // Live polling on Projects home page whenever any project is actively generating
+  const hasActiveGeneratingProjects = useMemo(
+    () =>
+      allProjects.some(
+        (p) => p.status === "queued" || p.status === "rendering"
+      ),
+    [allProjects]
+  );
+
+  useEffect(() => {
+    if (!authed || activeView !== "projects" || !hasActiveGeneratingProjects) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void loadProjectsHistory(true);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [authed, activeView, hasActiveGeneratingProjects, loadProjectsHistory]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -595,6 +612,28 @@ export default function StudioPage() {
     setAuthed(false);
     setTrends(null);
     setManifest(null);
+    setActiveView("projects");
+  }
+
+  function startBlankProject(preset?: VideoStylePreset) {
+    const targetPreset = preset || settings.defaultStylePreset || "cinema";
+    setTopic("");
+    setSelectedHookNote("");
+    setManifest(null);
+    setImagenPreviews({});
+    setRenderStatus(null);
+    setStylePreset(targetPreset);
+    setCustomArtDirection(getStylePreset(targetPreset).defaultDirective);
+    setNewProjectModalOpen(false);
+    setActiveView("director");
+  }
+
+  function handleChooseDiscover() {
+    setNewProjectModalOpen(false);
+    setActiveView("discovery");
+    if (!trends) {
+      void loadTrends(selectedTextModel);
+    }
   }
 
   function handleStylePresetChange(nextPreset: VideoStylePreset) {
@@ -608,18 +647,6 @@ export default function StudioPage() {
         customArtDirection: meta.defaultDirective,
       });
     }
-  }
-
-  function handleToggleFreeKeyOnly(enabled: boolean) {
-    setFreeKeyOnlyMode(enabled);
-    if (enabled && !isFreeTierModel(selectedTextModel)) {
-      setSelectedTextModel(DEFAULT_FREE_TEXT_MODEL);
-    }
-    showToast(
-      enabled
-        ? "100% Free Key Guard enabled (free-tier Gemini models locked)."
-        : "Billing mode unlocked — paid image and pro models enabled."
-    );
   }
 
   function toggleCategory(catId: string) {
@@ -637,70 +664,6 @@ export default function StudioPage() {
         ? prev.filter((id) => id !== charId)
         : [...prev, charId]
     );
-  }
-
-  async function handleSaveCharacters(nextChars: CharacterProfile[]) {
-    setSavingCharacters(true);
-    setCharacters(nextChars);
-    try {
-      localStorage.setItem(CHARACTERS_STORAGE_KEY, JSON.stringify(nextChars));
-    } catch {
-      // ignore
-    }
-    try {
-      const res = await fetch("/api/characters", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characters: nextChars }),
-      });
-      if (res.ok) {
-        const d = await res.json();
-        showToast(
-          d.persistedInR2
-            ? "Character Bible synced to Cloudflare R2."
-            : "Character Bible saved locally."
-        );
-      }
-    } finally {
-      setSavingCharacters(false);
-    }
-  }
-
-  async function handleUploadCharacterRef(file: File, charId: string) {
-    setBusyMsg(`Uploading character reference ${file.name} to R2...`);
-    setErrorMsg("");
-    try {
-      const res = await fetch("/api/upload-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobId: charId,
-          filename: file.name,
-          contentType: file.type || "image/png",
-          kind: "character_ref",
-          fileSizeBytes: file.size,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.r2Usage) setR2Usage(data.r2Usage);
-        throw new Error(data.error || "Upload URL failed");
-      }
-      const putRes = await fetch(data.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "image/png" },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error("R2 direct upload failed");
-      const next = characters.map((c) =>
-        c.id === charId ? { ...c, refImageKey: data.key } : c
-      );
-      await handleSaveCharacters(next);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Reference upload error");
-    } finally {
-      setBusyMsg("");
-    }
   }
 
   async function handleGenerateScript() {
@@ -748,7 +711,6 @@ export default function StudioPage() {
       if (!res.ok) throw new Error(data.error || "Script generation error");
       setManifest(data.manifest);
       upsertLocalManifest(data.manifest);
-      setSessionApiCalls((c) => c + 1);
       showToast(
         `Storyboard ready (${data.manifest.scenes.length} scenes via ${data.modelUsed}).`
       );
@@ -792,17 +754,6 @@ export default function StudioPage() {
         [sceneId]: data.previewDataUrl,
       }));
       const prevUsage = manifest.usage;
-      const nextModels = Array.from(
-        new Set([...(prevUsage?.imageModelsUsed || []), data.modelUsed].filter(Boolean))
-      );
-      const nextProviders = Array.from(
-        new Set(
-          [
-            ...(prevUsage?.imageProvidersUsed || []),
-            data.providerUsed || settings.imageProvider,
-          ].filter(Boolean)
-        )
-      );
       const nextManifest: ReelManifest = {
         ...manifest,
         assetKeys: {
@@ -814,10 +765,24 @@ export default function StudioPage() {
         },
         usage: {
           textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
-          imageModelsUsed: nextModels,
-          imageProvidersUsed: nextProviders,
+          imageModelsUsed: Array.from(
+            new Set(
+              [...(prevUsage?.imageModelsUsed || []), data.modelUsed].filter(
+                Boolean
+              )
+            )
+          ),
+          imageProvidersUsed: Array.from(
+            new Set(
+              [
+                ...(prevUsage?.imageProvidersUsed || []),
+                data.providerUsed || settings.imageProvider,
+              ].filter(Boolean)
+            )
+          ),
           voiceEngineUsed: prevUsage?.voiceEngineUsed,
-          videoEngineUsed: prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
+          videoEngineUsed:
+            prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
           freeTierOnly:
             data.providerUsed === "gemini_paid_api"
               ? false
@@ -827,7 +792,8 @@ export default function StudioPage() {
           flowManualUploads: prevUsage?.flowManualUploads ?? 0,
           renderRuns: prevUsage?.renderRuns ?? 0,
           lastRenderedAt: prevUsage?.lastRenderedAt,
-          usedGoogleSearchGrounding: prevUsage?.usedGoogleSearchGrounding ?? false,
+          usedGoogleSearchGrounding:
+            prevUsage?.usedGoogleSearchGrounding ?? false,
         },
       };
       setManifest(nextManifest);
@@ -855,9 +821,7 @@ export default function StudioPage() {
     let currentManifest = manifest;
     for (let i = 0; i < missing.length; i++) {
       const sc = missing[i];
-      setBusyMsg(
-        `Generating visual ${i + 1}/${missing.length} (${sc.id})...`
-      );
+      setBusyMsg(`Generating visual ${i + 1}/${missing.length} (${sc.id})...`);
       const enrichedPrompt = injectCharacterDnaIntoPrompt(
         sc.imagenPrompt!,
         sc.characterIds,
@@ -986,7 +950,7 @@ export default function StudioPage() {
           setManifest(nextManifest);
           void saveManifestDraftToR2(nextManifest);
         }
-        showToast(`Uploaded audio track ${file.name} to R2.`);
+        showToast(`Uploaded audio track ${file.name}.`);
       } else if (kind === "flow_image" && sceneId && manifest) {
         const localUrl = URL.createObjectURL(file);
         setImagenPreviews((prev) => ({ ...prev, [sceneId]: localUrl }));
@@ -1001,7 +965,8 @@ export default function StudioPage() {
             },
           },
           usage: {
-            textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
+            textModelUsed:
+              prevUsage?.textModelUsed || manifest.settings.textModel,
             imageModelsUsed: prevUsage?.imageModelsUsed || [],
             imageProvidersUsed: Array.from(
               new Set([
@@ -1038,7 +1003,8 @@ export default function StudioPage() {
             },
           },
           usage: {
-            textModelUsed: prevUsage?.textModelUsed || manifest.settings.textModel,
+            textModelUsed:
+              prevUsage?.textModelUsed || manifest.settings.textModel,
             imageModelsUsed: prevUsage?.imageModelsUsed || [],
             imageProvidersUsed: Array.from(
               new Set([
@@ -1110,13 +1076,16 @@ export default function StudioPage() {
     story: FilteredStory,
     preset?: VideoStylePreset
   ) {
+    setManifest(null);
+    setImagenPreviews({});
+    setRenderStatus(null);
     setTopic(story.title);
     setSelectedHookNote(story.hookIdea || "");
     if (preset) {
       handleStylePresetChange(preset);
     }
-    setActiveTab("director");
-    showToast("Loaded story into Director Studio.");
+    setActiveView("director");
+    showToast("Loaded story into Editor.");
   }
 
   if (authed === null) {
@@ -1131,7 +1100,7 @@ export default function StudioPage() {
     return (
       <PasscodeGate
         title="Reel Factory Studio"
-        subtitle="Enter your studio access passcode to browse regional feeds and produce videos."
+        subtitle="Enter your studio access passcode to manage and render vertical videos."
         buttonLabel="Unlock Studio"
         passcode={passcode}
         onPasscodeChange={setPasscode}
@@ -1144,161 +1113,105 @@ export default function StudioPage() {
 
   return (
     <div className="min-h-screen bg-canvas text-[#f3f4f6] flex flex-col">
-      {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 h-[54px] px-5 bg-panel/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-8">
-        <button
-          type="button"
-          onClick={() => setActiveTab("director")}
-          className="font-display font-extrabold text-[15px] tracking-tight text-white whitespace-nowrap shrink-0"
-        >
-          Reel Factory
-        </button>
-
-        <nav className="flex items-center gap-6 overflow-x-auto">
-          {(
-            [
-              ["discovery", "Discover"],
-              ["director", "Director"],
-              ["projects", "Projects"],
-              ["characters", "Characters"],
-              ["freeapi", "Free API"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={`h-[54px] text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === id
-                  ? "border-tungsten text-white font-semibold"
-                  : "border-transparent text-[#a1a7b3] hover:text-white font-medium"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <Link
-            href="/admin"
-            className="h-[54px] flex items-center text-[13px] font-medium text-[#a1a7b3] hover:text-white border-b-2 border-transparent transition-colors whitespace-nowrap shrink-0"
-          >
-            Settings
-          </Link>
-        </nav>
-
-        <div className="shrink-0">
-          {activeTab === "director" ? (
+      {/* Ultra-Clean Mobile-Responsive Top Bar */}
+      <header className="sticky top-0 z-40 h-[54px] px-3.5 sm:px-6 bg-panel/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {activeView !== "projects" ? (
             <button
               type="button"
-              onClick={handleDispatchRender}
-              disabled={!manifest || Boolean(busyMsg)}
-              className="px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+              onClick={() => {
+                setActiveView("projects");
+                void loadProjectsHistory(true);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#d1d5db] hover:text-white transition-colors whitespace-nowrap"
             >
-              Dispatch Render
+              <ArrowLeft className="w-4 h-4" />
+              <span>Projects</span>
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => setActiveTab("director")}
-              className="px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink transition-colors whitespace-nowrap shrink-0"
+              onClick={() => setActiveView("projects")}
+              className="font-display font-extrabold text-[15px] tracking-tight text-white whitespace-nowrap"
             >
-              Open Director
+              Reel Factory
             </button>
           )}
-        </div>
-      </header>
 
-      {/* Contextual Workspace Utility Bar */}
-      <div className="px-5 py-2 bg-canvas border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3 text-xs text-[#a1a7b3]">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span>
-            Engine:{" "}
-            <strong className="text-white font-semibold">
-              {settings.videoEngine}
-            </strong>
-          </span>
-          <span className="text-white/15">/</span>
-          <span>
-            Voice:{" "}
-            <strong className="text-white font-semibold">
-              {settings.voiceProfile === "hindi_kokoro"
-                ? `Hindi (${settings.kokoroHindiVoice})`
-                : `Kannada (${settings.kannadaEngine})`}
-            </strong>
-          </span>
-          <span className="text-white/15">/</span>
-          <span>
-            Grade:{" "}
-            <strong className="text-white font-semibold">
-              {settings.cinematic.lutPreset}
-            </strong>{" "}
-            ·{" "}
-            <span className="font-mono tabular-nums">
-              {settings.cinematic.targetFps}fps
-            </span>
-          </span>
-          {r2Configured && r2Usage && (
+          {activeView === "director" && (
             <>
-              <span className="text-white/15">/</span>
-              <button
-                type="button"
-                onClick={() => setActiveTab("projects")}
-                className={`font-mono tabular-nums transition-colors ${
-                  r2Usage.guardStatus === "blocked"
-                    ? "text-red-400 font-semibold"
-                    : r2Usage.guardStatus === "warning"
-                    ? "text-tungsten font-semibold"
-                    : "text-[#a1a7b3] hover:text-white"
-                }`}
-              >
-                R2: {formatBytes(r2Usage.totalBytes)} / 10 GB (
-                {r2Usage.percentUsed.toFixed(1)}%)
-              </button>
+              <span className="text-white/15 hidden sm:inline">/</span>
+              <span className="text-xs text-[#9ca3af] truncate max-w-[160px] sm:max-w-[300px] hidden sm:inline">
+                {manifest?.topicTitle || topic || "New Video"}
+              </span>
+            </>
+          )}
+          {activeView === "discovery" && (
+            <>
+              <span className="text-white/15 hidden sm:inline">/</span>
+              <span className="text-xs text-[#9ca3af] hidden sm:inline">
+                Discover Stories
+              </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          {savedJobs.length > 0 && (
-            <select
-              value=""
-              onChange={(e) => void loadSavedJobFromR2(e.target.value)}
-              className="rounded-md bg-panel border border-white/15 px-2.5 py-1 text-[11.5px] text-emerald-400 max-w-[220px] focus:outline-none focus:border-tungsten"
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <Link
+            href="/admin"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium text-[#a1a7b3] hover:text-white hover:bg-surface transition-colors whitespace-nowrap"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Settings</span>
+          </Link>
+
+          {activeView === "director" ? (
+            <button
+              type="button"
+              onClick={handleDispatchRender}
+              disabled={!manifest || Boolean(busyMsg)}
+              className="px-3 sm:px-3.5 py-1.5 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink transition-colors disabled:opacity-40 whitespace-nowrap"
             >
-              <option value="">
-                Quick Restore Draft ({savedJobs.length})...
-              </option>
-              {savedJobs.map((j) => (
-                <option key={j.jobId} value={j.jobId}>
-                  {j.topicTitle.slice(0, 36)} ({j.sceneCount}sc)
-                </option>
-              ))}
-            </select>
+              Render
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setNewProjectModalOpen(true)}
+              className="inline-flex items-center gap-1 px-3 sm:px-3.5 py-1.5 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">New Project</span>
+              <span className="sm:hidden">New</span>
+            </button>
           )}
+
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 text-xs text-[#a1a7b3] hover:text-white transition-colors whitespace-nowrap"
+            aria-label="Sign Out"
+            className="p-1.5 rounded-md text-[#8b92a1] hover:text-white hover:bg-surface transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Inline Feedback Banners */}
       {errorMsg && (
-        <div className="mx-5 mt-3 rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300 flex items-center justify-between gap-4">
+        <div className="mx-3.5 sm:mx-6 mt-3 rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-300 flex items-center justify-between gap-4">
           <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg("")}
-            className="text-red-200 hover:text-white text-[11px] font-semibold"
+            className="text-red-200 hover:text-white text-[11px] font-semibold shrink-0"
           >
             Dismiss
           </button>
         </div>
       )}
       {busyMsg && (
-        <div className="mx-5 mt-3 rounded-md border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200 flex items-center gap-2">
+        <div className="mx-3.5 sm:mx-6 mt-3 rounded-md border border-sky-500/35 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200 flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
           <span>{busyMsg}</span>
         </div>
@@ -1306,7 +1219,48 @@ export default function StudioPage() {
 
       {/* Active View */}
       <main className="flex-1">
-        {activeTab === "director" && (
+        {activeView === "projects" && (
+          <ProjectsHistoryView
+            projects={allProjects}
+            r2Usage={r2Usage}
+            r2Configured={r2Configured}
+            loading={loadingProjects}
+            activeJobId={manifest?.jobId}
+            onRefresh={(force) => void loadProjectsHistory(force)}
+            onOpenProject={(id) => void loadSavedJobFromR2(id)}
+            onDeleteProject={handleDeleteProject}
+            onPruneMp4={handlePruneMp4}
+            onClearTrendsCache={handleClearTrendsCache}
+            onPruneOldestMp4s={handlePruneOldestMp4s}
+            onNewProject={() => setNewProjectModalOpen(true)}
+          />
+        )}
+
+        {activeView === "discovery" && (
+          <DiscoveryDesk
+            selectedState={selectedState}
+            onStateChange={setSelectedState}
+            selectedCats={selectedCats}
+            onToggleCat={toggleCategory}
+            feedLang={feedLang}
+            onFeedLangChange={setFeedLang}
+            timeWindow={timeWindow}
+            onTimeWindowChange={setTimeWindow}
+            viralAngle={viralAngle}
+            onViralAngleChange={setViralAngle}
+            keyword={keyword}
+            onKeywordChange={setKeyword}
+            useAiRank={useAiRank}
+            onUseAiRankChange={setUseAiRank}
+            loadingTrends={loadingTrends}
+            onApplyFilters={() => void loadTrends(undefined, true)}
+            trends={trends}
+            onOpenStory={handleOpenStoryFromDiscovery}
+            onStartOriginalStory={() => startBlankProject()}
+          />
+        )}
+
+        {activeView === "director" && (
           <DirectorWorkspace
             settings={settings}
             stylePreset={stylePreset}
@@ -1316,12 +1270,10 @@ export default function StudioPage() {
             sceneCountHint={sceneCountHint}
             onSceneCountHintChange={setSceneCountHint}
             freeKeyOnlyMode={freeKeyOnlyMode}
-            onToggleFreeKeyOnly={handleToggleFreeKeyOnly}
             characters={characters}
             activeCastIds={activeCastIds}
             onToggleActiveCast={toggleActiveCast}
-            onGoToCharacters={() => setActiveTab("characters")}
-            onGoToDiscovery={() => setActiveTab("discovery")}
+            onGoToDiscovery={handleChooseDiscover}
             topic={topic}
             onTopicChange={setTopic}
             textModels={textModels}
@@ -1359,95 +1311,18 @@ export default function StudioPage() {
             onCopyFeedback={showToast}
           />
         )}
-
-        {activeTab === "discovery" && (
-          <DiscoveryDesk
-            selectedState={selectedState}
-            onStateChange={setSelectedState}
-            selectedCats={selectedCats}
-            onToggleCat={toggleCategory}
-            feedLang={feedLang}
-            onFeedLangChange={setFeedLang}
-            timeWindow={timeWindow}
-            onTimeWindowChange={setTimeWindow}
-            viralAngle={viralAngle}
-            onViralAngleChange={setViralAngle}
-            keyword={keyword}
-            onKeywordChange={setKeyword}
-            useAiRank={useAiRank}
-            onUseAiRankChange={setUseAiRank}
-            loadingTrends={loadingTrends}
-            onApplyFilters={() => void loadTrends(undefined, true)}
-            trends={trends}
-            onOpenStory={handleOpenStoryFromDiscovery}
-            onStartOriginalStory={() => setActiveTab("director")}
-          />
-        )}
-
-        {activeTab === "projects" && (
-          <ProjectsHistoryView
-            projects={(() => {
-              const r2Ids = new Set(r2Projects.map((p) => p.jobId));
-              const localOnly = localManifests
-                .filter((m) => !r2Ids.has(m.jobId))
-                .map((m) => buildLocalProjectHistoryItem(m, renderStatus));
-              if (
-                manifest &&
-                !r2Ids.has(manifest.jobId) &&
-                !localOnly.some((p) => p.jobId === manifest.jobId)
-              ) {
-                localOnly.unshift(
-                  buildLocalProjectHistoryItem(manifest, renderStatus)
-                );
-              }
-              return [...r2Projects, ...localOnly].sort((a, b) =>
-                b.createdAt.localeCompare(a.createdAt)
-              );
-            })()}
-            r2Usage={r2Usage}
-            r2Configured={r2Configured}
-            loading={loadingProjects}
-            activeJobId={manifest?.jobId}
-            onRefresh={(force) => void loadProjectsHistory(force)}
-            onOpenProject={(id) => void loadSavedJobFromR2(id)}
-            onDeleteProject={handleDeleteProject}
-            onPruneMp4={handlePruneMp4}
-            onClearTrendsCache={handleClearTrendsCache}
-            onPruneOldestMp4s={handlePruneOldestMp4s}
-            onCreateNew={() => setActiveTab("director")}
-          />
-        )}
-
-        {activeTab === "characters" && (
-          <CharacterStyleLab
-            characters={characters}
-            onSaveCharacters={handleSaveCharacters}
-            onUploadCharacterRef={handleUploadCharacterRef}
-            savingCharacters={savingCharacters}
-            onSelectStyleForDirector={(preset, loadSample) => {
-              handleStylePresetChange(preset);
-              if (loadSample) {
-                setTopic(getStylePreset(preset).sampleTopic);
-              }
-              setActiveTab("director");
-            }}
-          />
-        )}
-
-        {activeTab === "freeapi" && (
-          <FreeApiGuide
-            freeKeyOnlyMode={freeKeyOnlyMode}
-            onEnableFreeMode={() => {
-              handleToggleFreeKeyOnly(true);
-              setActiveTab("director");
-            }}
-            sessionApiCalls={sessionApiCalls}
-          />
-        )}
       </main>
 
+      {/* New Project Chooser Modal (Discover vs Own Script) */}
+      <NewProjectModal
+        open={newProjectModalOpen}
+        onClose={() => setNewProjectModalOpen(false)}
+        onChooseDiscover={handleChooseDiscover}
+        onChooseOwnScript={() => startBlankProject()}
+      />
+
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-md bg-elevated border border-tungsten/50 px-4 py-2.5 text-xs text-white shadow-xl">
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:bottom-5 z-50 rounded-md bg-elevated border border-tungsten/50 px-4 py-2.5 text-xs text-white shadow-xl text-center sm:text-left">
           {toastMsg}
         </div>
       )}

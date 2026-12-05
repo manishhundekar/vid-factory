@@ -76,45 +76,44 @@ export function DiscoveryDesk({
   onStartOriginalStory,
 }: DiscoveryDeskProps) {
   return (
-    <div className="max-w-[1440px] mx-auto px-5 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-white/[0.07]">
+    <div className="max-w-[1280px] mx-auto px-3.5 sm:px-6 py-5 sm:py-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-white/[0.07]">
         <div>
           <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">
-            India Story Discovery Desk
+            Discover Trending Stories
           </h1>
-          <p className="text-xs sm:text-sm text-[#a1a7b3] mt-1">
-            Filter regional stories across 17 states and 8 beats, or skip news
-            entirely and build an original realistic or cartoon video from
-            scratch.
+          <p className="text-xs text-[#a1a7b3] mt-1">
+            Pick a regional India story to turn into a video, or switch to
+            writing your own script.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onStartOriginalStory}
-            className="px-3.5 py-2 rounded-md border border-white/15 bg-surface hover:bg-elevated text-xs font-semibold text-white transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none px-3 py-2 rounded-md border border-white/15 bg-surface hover:bg-elevated text-xs font-semibold text-white transition-colors whitespace-nowrap"
           >
-            Skip News · Start Original Story
+            Write Own Script
           </button>
           <button
             type="button"
             onClick={onApplyFilters}
             disabled={loadingTrends}
-            className="px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="flex-1 sm:flex-none px-3.5 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loadingTrends ? "animate-spin" : ""}`}
             />
-            {loadingTrends ? "Fetching..." : "Apply Filters"}
+            {loadingTrends ? "Fetching..." : "Refresh Feed"}
           </button>
         </div>
       </div>
 
       {/* Horizontal Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-panel border border-white/[0.07] rounded-lg p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-panel border border-white/[0.07] rounded-lg p-3.5 sm:p-4">
         <div>
           <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-            Indian State / Scope
+            State / Scope
           </label>
           <select
             value={selectedState}
@@ -131,7 +130,7 @@ export function DiscoveryDesk({
 
         <div>
           <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-            Feed Language
+            Language
           </label>
           <select
             value={feedLang}
@@ -188,7 +187,7 @@ export function DiscoveryDesk({
 
         <div>
           <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-            Keyword Filter
+            Keyword
           </label>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#6b7280] absolute left-2.5 top-2.5" />
@@ -214,9 +213,9 @@ export function DiscoveryDesk({
       </div>
 
       {/* Category Filter Buttons */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-[#6b7280] mr-1">
-          Categories ({selectedCats.length}):
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <span className="text-xs text-[#6b7280] mr-1 shrink-0">
+          Beats ({selectedCats.length}):
         </span>
         {REEL_CATEGORIES.map((cat) => {
           const active = selectedCats.includes(cat.id);
@@ -225,7 +224,7 @@ export function DiscoveryDesk({
               key={cat.id}
               type="button"
               onClick={() => onToggleCat(cat.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 active
                   ? "bg-tungsten/15 border-tungsten/50 text-white font-semibold"
                   : "bg-panel border-white/[0.07] text-[#a1a7b3] hover:text-white hover:border-white/15"
@@ -237,53 +236,93 @@ export function DiscoveryDesk({
         })}
       </div>
 
-      {/* Demand Insight Strip (Unboxed Typography) */}
-      {trends?.igYtDemand && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg bg-panel border border-white/[0.07] text-xs text-[#a1a7b3]">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-white font-semibold">
-              IG &amp; YouTube Demand:
-            </strong>
-            <span>{trends.igYtDemand.viralFormats.join(" · ")}</span>
+      {/* Mobile Story Cards (< md) */}
+      <div className="space-y-2.5 md:hidden">
+        {loadingTrends && (trends?.stories || []).length === 0 && (
+          <div className="rounded-lg border border-white/[0.07] bg-panel py-10 text-center text-xs text-[#a1a7b3]">
+            Loading regional feeds across India...
           </div>
-          <span className="font-mono tabular-nums text-tungsten font-medium">
-            Suggested Tempo: {trends.igYtDemand.suggestedBpmRange}
-          </span>
-        </div>
-      )}
+        )}
+        {!loadingTrends && (trends?.stories || []).length === 0 && (
+          <div className="rounded-lg border border-white/[0.07] bg-panel py-10 px-4 text-center text-xs text-[#a1a7b3]">
+            No stories matched those filters. Widen timeframe or tap{" "}
+            <strong className="text-white">Refresh Feed</strong>.
+          </div>
+        )}
+        {(trends?.stories || []).map((st) => (
+          <article
+            key={st.id}
+            className="rounded-lg border border-white/[0.08] bg-panel p-3.5 space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="font-display font-semibold text-sm text-white leading-snug">
+                {st.title}
+              </h3>
+              <span className="font-mono tabular-nums text-xs font-bold text-tungsten shrink-0">
+                {st.viralityScore}
+              </span>
+            </div>
+            {st.hookIdea && (
+              <p className="text-xs text-[#a1a7b3] leading-relaxed">
+                Hook: {st.hookIdea}
+              </p>
+            )}
+            <div className="text-[11px] text-[#7c8392]">
+              {st.source} · {st.stateLabel} · {st.viralAngle}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onOpenStory(st, "cinema")}
+                className="py-2 rounded bg-surface border border-white/10 hover:border-tungsten/60 text-[11px] font-semibold text-white"
+              >
+                Cinema
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenStory(st, "realistic_human")}
+                className="py-2 rounded bg-surface border border-white/10 hover:border-tungsten/60 text-[11px] font-semibold text-white"
+              >
+                Human
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenStory(st, "cartoon_3d")}
+                className="py-2 rounded bg-surface border border-white/10 hover:border-tungsten/60 text-[11px] font-semibold text-white"
+              >
+                3D Cartoon
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
 
-      {/* High-Density Editorial Story Table */}
-      <div className="rounded-lg border border-white/[0.07] bg-panel overflow-x-auto">
-        <table className="w-full min-w-[760px] text-left border-collapse">
+      {/* Desktop High-Density Editorial Story Table (md+) */}
+      <div className="hidden md:block rounded-lg border border-white/[0.07] bg-panel overflow-x-auto">
+        <table className="w-full min-w-[740px] text-left border-collapse">
           <thead>
             <tr className="bg-surface border-b border-white/[0.07] text-[11.5px] font-semibold text-[#6b7280]">
               <th className="py-3 px-4 w-[46%]">Story &amp; Suggested Hook</th>
               <th className="py-3 px-4">Source &amp; Region</th>
               <th className="py-3 px-4">Angle &amp; Beat</th>
               <th className="py-3 px-4 text-right">Score</th>
-              <th className="py-3 px-4 text-right">Launch in Director</th>
+              <th className="py-3 px-4 text-right">Create Video</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.06] text-xs">
             {loadingTrends && (trends?.stories || []).length === 0 && (
               <tr>
-                <td
-                  colSpan={5}
-                  className="py-10 text-center text-[#a1a7b3]"
-                >
+                <td colSpan={5} className="py-10 text-center text-[#a1a7b3]">
                   Loading regional feeds across India...
                 </td>
               </tr>
             )}
             {!loadingTrends && (trends?.stories || []).length === 0 && (
               <tr>
-                <td
-                  colSpan={5}
-                  className="py-10 text-center text-[#a1a7b3]"
-                >
+                <td colSpan={5} className="py-10 text-center text-[#a1a7b3]">
                   No stories matched those exact filters. Widen timeframe or
                   select more categories and click{" "}
-                  <strong className="text-white">Apply Filters</strong>.
+                  <strong className="text-white">Refresh Feed</strong>.
                 </td>
               </tr>
             )}

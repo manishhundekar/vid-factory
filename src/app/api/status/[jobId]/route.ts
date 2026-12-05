@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
-import {
-  createPresignedGetUrl,
-  getJsonFromR2,
-  objectExistsInR2,
-} from "@/lib/r2";
+import { getJsonFromR2, objectExistsInR2 } from "@/lib/r2";
 
 export const dynamic = "force-dynamic";
 
@@ -34,10 +30,9 @@ export async function GET(
     objectExistsInR2(outputKey),
   ]);
 
-  let downloadUrl: string | null = null;
-  if (videoReady) {
-    downloadUrl = await createPresignedGetUrl(outputKey);
-  }
+  const downloadUrl = videoReady
+    ? `/api/video/${encodeURIComponent(jobId)}`
+    : null;
 
   return NextResponse.json(
     {

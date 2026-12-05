@@ -2,10 +2,22 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, LogOut, Save } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  LogOut,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { PasscodeGate } from "@/components/studio/PasscodeGate";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
-import { VIDEO_STYLE_PRESETS } from "@/lib/creativeCatalog";
+import {
+  CharacterProfile,
+  DEFAULT_CHARACTERS,
+  VIDEO_STYLE_PRESETS,
+} from "@/lib/creativeCatalog";
 import {
   CURATED_IMAGE_MODELS,
   CURATED_TEXT_MODELS,
@@ -13,6 +25,11 @@ import {
   ModelOption,
 } from "@/lib/geminiModels";
 import { CINEMATIC_AND_VIRAL_SKILLS } from "@/lib/skills";
+
+const CHARACTERS_STORAGE_KEY = "reel_studio_characters_v1";
+const ACCENT_PALETTE = ["#0e7490", "#d97706", "#be123c", "#15803d", "#4338ca"];
+
+type SettingsTab = "general" | "characters" | "templates";
 
 const LUT_PRESETS: Array<{
   id: AdminSettings["cinematic"]["lutPreset"];
@@ -51,6 +68,9 @@ export default function AdminPage() {
   const [configured, setConfigured] = useState(true);
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+
   const [settings, setSettings] = useState<AdminSettings>(
     DEFAULT_ADMIN_SETTINGS
   );
@@ -63,10 +83,36 @@ export default function AdminPage() {
     useState<ModelOption[]>(CURATED_IMAGE_MODELS);
   const [modelSource, setModelSource] = useState<string>("curated");
 
+  // Characters State (managed right inside Settings -> Characters)
+  const [characters, setCharacters] =
+    useState<CharacterProfile[]>(DEFAULT_CHARACTERS);
+  const [savingCharacters, setSavingCharacters] = useState(false);
+  const [charName, setCharName] = useState("");
+  const [charStyle, setCharStyle] =
+    useState<CharacterProfile["style"]>("3D Cartoon");
+  const [charDna, setCharDna] = useState("");
+  const [charVoiceHint, setCharVoiceHint] = useState(
+    "Hindi Energetic (hm_omega)"
+  );
+  const [charMsg, setCharMsg] = useState("");
+
   async function loadAdminSettings() {
-    const [res, modRes] = await Promise.all([
+    try {
+      const rawChars = localStorage.getItem(CHARACTERS_STORAGE_KEY);
+      if (rawChars) {
+        const parsed = JSON.parse(rawChars);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCharacters(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const [res, modRes, charRes] = await Promise.all([
       fetch("/api/settings"),
       fetch("/api/models"),
+      fetch("/api/characters"),
     ]);
     if (res.ok) {
       const setData = await res.json();
@@ -78,6 +124,12 @@ export default function AdminPage() {
       if (modData.textModels?.length) setTextModels(modData.textModels);
       if (modData.imageModels?.length) setImageModels(modData.imageModels);
       setModelSource(modData.source || "curated");
+    }
+    if (charRes.ok) {
+      const charData = await charRes.json();
+      if (charData.characters?.length && charData.persistedInR2) {
+        setCharacters(charData.characters);
+      }
     }
   }
 
@@ -116,7 +168,7 @@ export default function AdminPage() {
     setAuthed(false);
   }
 
-  async function handleSave() {
+  async function handleSaveSettings() {
     setSaving(true);
     setSaveMsg("");
     try {
@@ -132,17 +184,97 @@ export default function AdminPage() {
         setSaveMsg(data.warning);
       } else {
         setSettings(data.settings);
-        setSaveMsg("Saved to Cloudflare R2 (config/admin-settings.json).");
+        setSaveMsg("Settings saved to Cloudflare R2.");
       }
     } finally {
       setSaving(false);
     }
   }
 
+  async function persistCharacters(nextChars: CharacterProfile[]) {
+    setSavingCharacters(true);
+    setCharacters(nextChars);
+    try {
+      localStorage.setItem(CHARACTERS_STORAGE_KEY, JSON.stringify(nextChars));
+    } catch {
+      // ignore
+    }
+    try {
+      const res = await fetch("/api/characters", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ characters: nextChars }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setCharMsg(
+          d.persistedInR2
+            ? "Character Bible synced to Cloudflare R2."
+            : "Character Bible saved locally."
+        );
+      }
+    } finally {
+      setSavingCharacters(false);
+    }
+  }
+
+  async function handleCreateCharacter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!charName.trim() || charDna.trim().length < 8) {
+      setCharMsg(
+        "Enter a character name and at least 8 characters describing their look."
+      );
+      return;
+    }
+    const newChar: CharacterProfile = {
+      id: `char_${Date.now().toString(36)}`,
+      name: charName.trim(),
+      style: charStyle,
+      dna: charDna.trim(),
+      voiceHint: charVoiceHint,
+      accentColor: ACCENT_PALETTE[characters.length % ACCENT_PALETTE.length],
+      createdAt: new Date().toISOString(),
+    };
+    await persistCharacters([...characters, newChar]);
+    setCharName("");
+    setCharDna("");
+  }
+
+  async function handleUploadCharacterRef(file: File, charId: string) {
+    setCharMsg(`Uploading ${file.name}...`);
+    try {
+      const res = await fetch("/api/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: charId,
+          filename: file.name,
+          contentType: file.type || "image/png",
+          kind: "character_ref",
+          fileSizeBytes: file.size,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload URL failed");
+      const putRes = await fetch(data.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "image/png" },
+        body: file,
+      });
+      if (!putRes.ok) throw new Error("R2 direct upload failed");
+      const next = characters.map((c) =>
+        c.id === charId ? { ...c, refImageKey: data.key } : c
+      );
+      await persistCharacters(next);
+    } catch (err) {
+      setCharMsg(err instanceof Error ? err.message : "Reference upload error");
+    }
+  }
+
   if (authed === null) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center text-[#a1a7b3] text-sm">
-        Loading Admin Control Plane...
+        Loading Settings...
       </div>
     );
   }
@@ -150,9 +282,9 @@ export default function AdminPage() {
   if (!authed) {
     return (
       <PasscodeGate
-        title="Reel Factory Admin Login"
-        subtitle="Sign in with your configured access passcode to edit cloud render and API settings."
-        buttonLabel="Unlock Admin"
+        title="Reel Factory Settings"
+        subtitle="Sign in with your studio passcode to configure API tier, characters, templates, and render engines."
+        buttonLabel="Unlock Settings"
         passcode={passcode}
         onPasscodeChange={setPasscode}
         onSubmit={handleLogin}
@@ -171,61 +303,72 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-canvas text-[#f3f4f6]">
-      {/* Consistent 3-Zone Top Bar */}
-      <header className="sticky top-0 z-40 h-[54px] px-5 bg-panel/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-8">
-        <Link
-          href="/"
-          className="font-display font-extrabold text-[15px] tracking-tight text-white whitespace-nowrap shrink-0"
-        >
-          Reel Factory
-        </Link>
-
-        <nav className="flex items-center gap-6 overflow-x-auto">
+      {/* Minimal Mobile-Responsive Top Bar */}
+      <header className="sticky top-0 z-40 h-[54px] px-3.5 sm:px-6 bg-panel/95 backdrop-blur-md border-b border-white/[0.07] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
           <Link
             href="/"
-            className="h-[54px] flex items-center text-[13px] font-medium text-[#a1a7b3] hover:text-white border-b-2 border-transparent transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#a1a7b3] hover:text-white transition-colors whitespace-nowrap"
           >
-            Studio Workspace
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Projects</span>
           </Link>
-          <span className="h-[54px] flex items-center text-[13px] font-semibold text-white border-b-2 border-tungsten whitespace-nowrap shrink-0">
-            Admin Settings
+          <span className="text-white/15">/</span>
+          <span className="font-display font-bold text-sm text-white truncate">
+            Settings
           </span>
-        </nav>
+        </div>
 
-        <div className="shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {activeTab !== "characters" && (
+            <button
+              type="button"
+              onClick={handleSaveSettings}
+              disabled={saving}
+              className="px-3.5 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving ? "Saving..." : "Save"}
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="px-4 py-2 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+            onClick={handleLogout}
+            aria-label="Sign Out"
+            className="p-2 rounded-md text-[#a1a7b3] hover:text-white hover:bg-surface transition-colors"
           >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? "Saving..." : "Save to R2"}
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      <main className="max-w-[1280px] mx-auto px-5 sm:px-6 py-6 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-white/[0.07]">
-          <div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Admin Control Plane — Free-Key Guard, Engine &amp; Cinema Grade
-            </h1>
-            <p className="text-xs sm:text-sm text-[#a1a7b3] mt-1">
-              Configure render engine, Hindi/Kannada voices, default visual
-              world, Free Google API Key routing, and post-production LUT
-              grading.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 text-xs text-[#a1a7b3] hover:text-white transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Sign Out
-          </button>
+      {/* Settings Sub-Navigation Tabs (Scrollable on Mobile) */}
+      <div className="border-b border-white/[0.07] bg-panel/60 px-3.5 sm:px-6">
+        <div className="max-w-[1160px] mx-auto flex items-center gap-5 sm:gap-7 overflow-x-auto">
+          {(
+            [
+              ["general", "API, Free Tier & Engine"],
+              ["characters", `Characters (${characters.length})`],
+              ["templates", "Scenes & Templates"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`py-3 text-xs sm:text-[13px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === id
+                  ? "border-tungsten text-white font-semibold"
+                  : "border-transparent text-[#9ca3af] hover:text-white font-medium"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
+      </div>
 
+      <main className="max-w-[1160px] mx-auto px-3.5 sm:px-6 py-5 sm:py-6 space-y-5">
         {saveMsg && (
           <div className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -235,48 +378,42 @@ export default function AdminPage() {
 
         {!r2Configured && (
           <div className="rounded-md border border-tungsten/40 bg-tungsten/10 px-4 py-3 text-xs text-[#fde68a]">
-            Cloudflare R2 env vars are not detected yet. Add{" "}
-            <code className="font-mono">R2_ACCOUNT_ID</code>,{" "}
-            <code className="font-mono">R2_BUCKET</code>,{" "}
-            <code className="font-mono">R2_ACCESS_KEY_ID</code>, and{" "}
-            <code className="font-mono">R2_SECRET_ACCESS_KEY</code> to persist
-            settings across sessions.
+            Cloudflare R2 env vars are not set yet. Settings and characters will
+            save locally until R2 is connected.
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* LEFT: API Cost Guard, Core Engine & Voices */}
-          <section className="rounded-lg border border-white/[0.07] bg-panel p-5 space-y-5">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-white">
-                API Cost Guard, Engine &amp; Voice
-              </h2>
-              <span className="text-[11px] text-emerald-400 font-medium">
-                Zero-Extra-Account Mode
-              </span>
-            </div>
+        {/* TAB 1: API, FREE TIER & ENGINE */}
+        {activeTab === "general" && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="rounded-lg border border-white/[0.08] bg-panel p-4 sm:p-5 space-y-5">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Free Tier Guard &amp; API Routing
+                </h2>
+                <p className="text-xs text-[#9ca3af] mt-0.5">
+                  Control whether only free-tier Google API models are allowed
+                  across the entire studio.
+                </p>
+              </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
-                Google API Key Tier Mode
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
                     setSettings({ ...settings, freeKeyOnlyMode: true })
                   }
-                  className={`p-3 rounded-md border text-left transition-colors ${
+                  className={`p-3.5 rounded-md border text-left transition-colors ${
                     settings.freeKeyOnlyMode
-                      ? "bg-tungsten/12 border-tungsten/60 text-white"
+                      ? "bg-emerald-500/10 border-emerald-500/60 text-white"
                       : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
                   }`}
                 >
                   <strong className="block text-xs font-semibold text-white">
-                    100% Free Key Guard
+                    100% Free Key Guard (ON)
                   </strong>
-                  <span className="text-[11px] text-[#6b7280]">
-                    Only free-tier Gemini models allowed
+                  <span className="text-[11px] text-[#9ca3af] block mt-0.5">
+                    Locks free Gemini models &amp; blocks paid image API calls
                   </span>
                 </button>
                 <button
@@ -284,464 +421,707 @@ export default function AdminPage() {
                   onClick={() =>
                     setSettings({ ...settings, freeKeyOnlyMode: false })
                   }
-                  className={`p-3 rounded-md border text-left transition-colors ${
+                  className={`p-3.5 rounded-md border text-left transition-colors ${
                     !settings.freeKeyOnlyMode
                       ? "bg-tungsten/12 border-tungsten/60 text-white"
                       : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
                   }`}
                 >
                   <strong className="block text-xs font-semibold text-white">
-                    Paid Billing Enabled
+                    Paid Billing Unlocked
                   </strong>
-                  <span className="text-[11px] text-[#6b7280]">
-                    Unlocks Nano Banana / Pro API
+                  <span className="text-[11px] text-[#9ca3af] block mt-0.5">
+                    Enables Gemini Pro, Search Grounding &amp; Paid Image API
                   </span>
                 </button>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                Image &amp; Cartoon Generation Provider
-              </label>
-              <select
-                value={settings.imageProvider}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    imageProvider: e.target
-                      .value as AdminSettings["imageProvider"],
-                  })
-                }
-                className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-              >
-                <option value="flow_manual_only">
-                  Google Flow / Whisk Copy-Bridge + Upload (₹0 API Cost)
-                </option>
-                <option value="hf_free_worker">
-                  Hugging Face Space Free Worker — FLUX.1 / Cartoon SDXL (₹0)
-                </option>
-                <option value="gemini_paid_api">
-                  Paid Gemini Image API (Requires Billing-Enabled Key)
-                </option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
-                Programmatic Render Engine
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(["hyperframes", "remotion"] as const).map((eng) => (
-                  <button
-                    key={eng}
-                    type="button"
-                    onClick={() =>
-                      setSettings({ ...settings, videoEngine: eng })
-                    }
-                    className={`p-3 rounded-md border text-left transition-colors ${
-                      settings.videoEngine === eng
-                        ? "bg-tungsten/12 border-tungsten/60 text-white"
-                        : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
-                    }`}
-                  >
-                    <strong className="block text-xs font-semibold text-white">
-                      {eng === "hyperframes" ? "HyperFrames" : "Remotion"}
-                    </strong>
-                    <span className="text-[11px] text-[#6b7280]">
-                      {eng === "hyperframes"
-                        ? "Apache 2.0 HTML/CSS timeline"
-                        : "React/TSX composition engine"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
-                Voice &amp; Language Profile (Hindi + Kannada)
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(["hindi_kokoro", "kannada_indic"] as const).map((vp) => (
-                  <button
-                    key={vp}
-                    type="button"
-                    onClick={() =>
-                      setSettings({ ...settings, voiceProfile: vp })
-                    }
-                    className={`p-3 rounded-md border text-left transition-colors ${
-                      settings.voiceProfile === vp
-                        ? "bg-tungsten/12 border-tungsten/60 text-white"
-                        : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
-                    }`}
-                  >
-                    <strong className="block text-xs font-semibold text-white">
-                      {vp === "hindi_kokoro"
-                        ? "Hindi (Kokoro-82M)"
-                        : "Kannada (Open Indic TTS)"}
-                    </strong>
-                    <span className="text-[11px] text-[#6b7280]">
-                      {vp === "hindi_kokoro"
-                        ? "Devanagari · 4 voices"
-                        : "Meta MMS-TTS / AI4Bharat"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {settings.voiceProfile === "hindi_kokoro" ? (
               <div>
                 <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                  Kokoro Hindi Voice Preset
+                  Image &amp; Cartoon Generation Provider
                 </label>
                 <select
-                  value={settings.kokoroHindiVoice}
+                  value={settings.imageProvider}
                   onChange={(e) =>
                     setSettings({
                       ...settings,
-                      kokoroHindiVoice: e.target
-                        .value as AdminSettings["kokoroHindiVoice"],
+                      imageProvider: e.target
+                        .value as AdminSettings["imageProvider"],
                     })
                   }
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
                 >
-                  <option value="hm_omega">
-                    hm_omega — Hindi Male (Dramatic News Anchor)
+                  <option value="flow_manual_only">
+                    Google Flow / Whisk Copy-Bridge + Upload (₹0)
                   </option>
-                  <option value="hm_psi">
-                    hm_psi — Hindi Male (Deep Narrator)
+                  <option value="hf_free_worker">
+                    Hugging Face Space Free Worker — FLUX / SDXL (₹0)
                   </option>
-                  <option value="hf_alpha">
-                    hf_alpha — Hindi Female (Crisp Alpha)
-                  </option>
-                  <option value="hf_beta">
-                    hf_beta — Hindi Female (Expressive Beta)
+                  <option value="gemini_paid_api">
+                    Paid Gemini Image API (Billing-Enabled Key)
                   </option>
                 </select>
               </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                  Kannada Open-Source Engine
-                </label>
-                <select
-                  value={settings.kannadaEngine}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      kannadaEngine: e.target
-                        .value as AdminSettings["kannadaEngine"],
-                    })
-                  }
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                >
-                  <option value="mms_tts_kan">
-                    facebook/mms-tts-kan (Fast CPU on GitHub Actions)
-                  </option>
-                  <option value="indic_parler_tts">
-                    ai4bharat/indic-parler-tts (Expressive Cinema — HF ZeroGPU)
-                  </option>
-                </select>
-              </div>
-            )}
 
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                Cloud Execution Target
-              </label>
-              <select
-                value={settings.executionTarget}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    executionTarget: e.target
-                      .value as AdminSettings["executionTarget"],
-                  })
-                }
-                className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-              >
-                <option value="gh_actions">
-                  Primary: GitHub Actions (4 vCPU / 16 GB Ubuntu)
-                </option>
-                <option value="hf_space">
-                  Secondary: Hugging Face Spaces (16 GB Docker / ZeroGPU)
-                </option>
-                <option value="parallel_both">
-                  Parallel Fan-Out: GH Actions + HF Space Together
-                </option>
-              </select>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-medium text-[#a1a7b3]">
+                      Default Script Model
+                    </label>
+                    <span className="text-[10px] font-mono text-emerald-400">
+                      {modelSource === "live_api" ? "Live Key" : "Curated"}
+                    </span>
+                  </div>
+                  <select
+                    value={settings.textModel}
+                    onChange={(e) =>
+                      setSettings({ ...settings, textModel: e.target.value })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    {effectiveTextModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-[#a1a7b3]">
-                    Default Script Model
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1">
+                    Default Paid Image Model
                   </label>
-                  <span className="text-[10px] font-mono text-emerald-400">
-                    {modelSource === "live_api" ? "Live Key" : "Curated"}
-                  </span>
+                  <select
+                    value={settings.imageModel}
+                    onChange={(e) =>
+                      setSettings({ ...settings, imageModel: e.target.value })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    {imageModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <select
-                  value={settings.textModel}
-                  onChange={(e) =>
-                    setSettings({ ...settings, textModel: e.target.value })
-                  }
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                >
-                  {effectiveTextModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
               </div>
+
+              <div className="pt-3 border-t border-white/[0.06] text-[11.5px] text-[#8b92a1] space-y-1">
+                <div className="font-semibold text-[#d1d5db]">
+                  Zero-Cost Stack Summary
+                </div>
+                <p>
+                  Scripts use free-tier Gemini (<span className="font-mono">gemini-4-hydrogen</span> /{" "}
+                  <span className="font-mono">gemini-3.1-flash-lite</span>), voice uses open-source Kokoro/Indic TTS, renders run on GitHub Actions / HF Spaces, and R2 blocks writes at 9.0 GB to stay within the 10 GB free cap.
+                </p>
+              </div>
+            </section>
+
+            <section className="rounded-lg border border-white/[0.08] bg-panel p-4 sm:p-5 space-y-5">
               <div>
-                <label className="block text-xs font-medium text-[#a1a7b3] mb-1">
-                  Default Paid Image Model
+                <h2 className="font-display text-base font-bold text-white">
+                  Render Engine, Voice &amp; Worker
+                </h2>
+                <p className="text-xs text-[#9ca3af] mt-0.5">
+                  Configure how your videos are voiced and rendered in the cloud.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
+                  Programmatic Render Engine
                 </label>
-                <select
-                  value={settings.imageModel}
-                  onChange={(e) =>
-                    setSettings({ ...settings, imageModel: e.target.value })
-                  }
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                >
-                  {imageModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(["hyperframes", "remotion"] as const).map((eng) => (
+                    <button
+                      key={eng}
+                      type="button"
+                      onClick={() =>
+                        setSettings({ ...settings, videoEngine: eng })
+                      }
+                      className={`p-3 rounded-md border text-left transition-colors ${
+                        settings.videoEngine === eng
+                          ? "bg-tungsten/12 border-tungsten/60 text-white"
+                          : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                      }`}
+                    >
+                      <strong className="block text-xs font-semibold text-white">
+                        {eng === "hyperframes" ? "HyperFrames" : "Remotion"}
+                      </strong>
+                      <span className="text-[11px] text-[#6b7280]">
+                        {eng === "hyperframes"
+                          ? "HTML/CSS timeline"
+                          : "React/TSX engine"}
+                      </span>
+                    </button>
                   ))}
-                </select>
-              </div>
-            </div>
-          </section>
-
-          {/* RIGHT: Default Visual World & Post-Production Grade */}
-          <section className="rounded-lg border border-white/[0.07] bg-panel p-5 space-y-4">
-            <h2 className="font-display text-base font-bold text-white">
-              Default Visual Style &amp; Cinema Grading
-            </h2>
-
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                Default Video Style Template
-              </label>
-              <select
-                value={settings.defaultStylePreset}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    defaultStylePreset: e.target
-                      .value as AdminSettings["defaultStylePreset"],
-                  })
-                }
-                className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-              >
-                {VIDEO_STYLE_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label} — {p.bestFor}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {(
-              [
-                ["Drama Contrast & Chiaroscuro", "dramaContrast"],
-                ["35mm Organic Film Grain", "filmGrain"],
-                ["Beat-Drop Camera Shake & Impact", "beatShakeIntensity"],
-                ["Cinema Vignette Darkness", "vignetteStrength"],
-              ] as const
-            ).map(([label, key]) => (
-              <div key={key} className="space-y-1.5">
-                <div className="flex justify-between text-xs text-[#a1a7b3]">
-                  <span>{label}</span>
-                  <strong className="font-mono tabular-nums text-white">
-                    {settings.cinematic[key]}%
-                  </strong>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={settings.cinematic[key]}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      cinematic: {
-                        ...settings.cinematic,
-                        [key]: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="w-full accent-tungsten"
-                />
               </div>
-            ))}
 
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
-                Color Grade LUT Preset
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {LUT_PRESETS.map((lut) => (
-                  <button
-                    key={lut.id}
-                    type="button"
-                    onClick={() =>
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
+                  Voice &amp; Language Profile
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(["hindi_kokoro", "kannada_indic"] as const).map((vp) => (
+                    <button
+                      key={vp}
+                      type="button"
+                      onClick={() =>
+                        setSettings({ ...settings, voiceProfile: vp })
+                      }
+                      className={`p-3 rounded-md border text-left transition-colors ${
+                        settings.voiceProfile === vp
+                          ? "bg-tungsten/12 border-tungsten/60 text-white"
+                          : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                      }`}
+                    >
+                      <strong className="block text-xs font-semibold text-white">
+                        {vp === "hindi_kokoro"
+                          ? "Hindi (Kokoro)"
+                          : "Kannada (Indic)"}
+                      </strong>
+                      <span className="text-[11px] text-[#6b7280]">
+                        {vp === "hindi_kokoro"
+                          ? "Devanagari · 4 voices"
+                          : "MMS-TTS / AI4Bharat"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {settings.voiceProfile === "hindi_kokoro" ? (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kokoro Hindi Voice Preset
+                  </label>
+                  <select
+                    value={settings.kokoroHindiVoice}
+                    onChange={(e) =>
                       setSettings({
                         ...settings,
-                        cinematic: {
-                          ...settings.cinematic,
-                          lutPreset: lut.id,
-                        },
+                        kokoroHindiVoice: e.target
+                          .value as AdminSettings["kokoroHindiVoice"],
                       })
                     }
-                    className={`flex items-center gap-2.5 p-2.5 rounded-md border text-xs font-medium text-left transition-colors ${
-                      settings.cinematic.lutPreset === lut.id
-                        ? "bg-tungsten/12 border-tungsten/60 text-white"
-                        : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
-                    }`}
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
                   >
-                    <span
-                      className="w-7 h-5 rounded shrink-0"
-                      style={{ background: lut.swatch }}
-                    />
-                    <span className="truncate">{lut.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+                    <option value="hm_omega">
+                      hm_omega — Hindi Male (Dramatic Anchor)
+                    </option>
+                    <option value="hm_psi">
+                      hm_psi — Hindi Male (Deep Narrator)
+                    </option>
+                    <option value="hf_alpha">
+                      hf_alpha — Hindi Female (Crisp Alpha)
+                    </option>
+                    <option value="hf_beta">
+                      hf_beta — Hindi Female (Expressive Beta)
+                    </option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kannada Open-Source Engine
+                  </label>
+                  <select
+                    value={settings.kannadaEngine}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        kannadaEngine: e.target
+                          .value as AdminSettings["kannadaEngine"],
+                      })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="mms_tts_kan">
+                      facebook/mms-tts-kan (Fast CPU)
+                    </option>
+                    <option value="indic_parler_tts">
+                      ai4bharat/indic-parler-tts (Expressive Cinema)
+                    </option>
+                  </select>
+                </div>
+              )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end pt-1">
               <div>
                 <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                  Caption Typography Style
+                  Cloud Execution Target
                 </label>
                 <select
-                  value={settings.cinematic.captionStyle}
+                  value={settings.executionTarget}
                   onChange={(e) =>
                     setSettings({
                       ...settings,
-                      cinematic: {
-                        ...settings.cinematic,
-                        captionStyle: e.target
-                          .value as AdminSettings["cinematic"]["captionStyle"],
-                      },
+                      executionTarget: e.target
+                        .value as AdminSettings["executionTarget"],
                     })
                   }
+                  className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                >
+                  <option value="gh_actions">
+                    GitHub Actions (4 vCPU / 16 GB Ubuntu)
+                  </option>
+                  <option value="hf_space">
+                    Hugging Face Spaces (16 GB Docker / ZeroGPU)
+                  </option>
+                  <option value="parallel_both">
+                    Parallel Fan-Out: GH Actions + HF Space
+                  </option>
+                </select>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 2: CHARACTERS */}
+        {activeTab === "characters" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <section className="lg:col-span-7 bg-panel border border-white/[0.08] rounded-lg p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold text-white">
+                  Saved Character Cast Bible
+                </h2>
+                <span className="text-xs text-[#6b7280] font-mono">
+                  {characters.length} characters
+                </span>
+              </div>
+
+              {characters.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#a1a7b3] border border-dashed border-white/10 rounded-lg">
+                  No characters yet. Create a realistic presenter or 3D/2D
+                  cartoon character using the form.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {characters.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="bg-canvas border border-white/[0.08] rounded-lg p-3.5 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-9 h-9 rounded-md flex items-center justify-center font-display font-extrabold text-xs text-white shrink-0"
+                              style={{
+                                backgroundColor: ch.accentColor || "#d97706",
+                              }}
+                            >
+                              {ch.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-display font-bold text-sm text-white truncate">
+                                {ch.name}
+                              </div>
+                              <div className="text-[11px] text-[#6b7280] truncate">
+                                {ch.style} · {ch.voiceHint}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void persistCharacters(
+                                characters.filter((c) => c.id !== ch.id)
+                              )
+                            }
+                            aria-label={`Delete ${ch.name}`}
+                            className="p-1.5 rounded text-[#6b7280] hover:text-red-400 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="text-xs text-[#a1a7b3] leading-relaxed">
+                          {ch.dna}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-[11px]">
+                        <span className="text-[#6b7280] truncate">
+                          {ch.refImageKey
+                            ? `Ref: ${ch.refImageKey.split("/").pop()}`
+                            : "No ref image"}
+                        </span>
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface border border-white/10 hover:border-tungsten/50 text-white font-medium cursor-pointer shrink-0">
+                          <Upload className="w-3 h-3" /> Ref PNG
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleUploadCharacterRef(f, ch.id);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <form
+              onSubmit={handleCreateCharacter}
+              className="lg:col-span-5 bg-panel border border-white/[0.08] rounded-lg p-4 sm:p-5 space-y-4"
+            >
+              <h2 className="font-display text-base font-bold text-white">
+                Add New Character
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Name
+                  </label>
+                  <input
+                    type="text"
+                    value={charName}
+                    onChange={(e) => setCharName(e.target.value)}
+                    placeholder="e.g. Chintu, Dr. Kavya"
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Style
+                  </label>
+                  <select
+                    value={charStyle}
+                    onChange={(e) =>
+                      setCharStyle(e.target.value as CharacterProfile["style"])
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="3D Cartoon">3D Cartoon (Pixar)</option>
+                    <option value="2D Cartoon / Anime">
+                      2D Cartoon / Anime
+                    </option>
+                    <option value="Realistic Human">Realistic Human</option>
+                    <option value="Photorealistic Cinema">Cinema Actor</option>
+                    <option value="Custom">Custom</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Character DNA (Face, Age, Hair, Outfit, Lighting)
+                </label>
+                <textarea
+                  rows={4}
+                  value={charDna}
+                  onChange={(e) => setCharDna(e.target.value)}
+                  placeholder="Describe consistent appearance details so every scene matches..."
+                  className="w-full rounded-md bg-inputbg border border-white/15 p-3 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten leading-relaxed"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Voice Note
+                </label>
+                <select
+                  value={charVoiceHint}
+                  onChange={(e) => setCharVoiceHint(e.target.value)}
                   className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
                 >
-                  <option value="karaoke_pop">
-                    Word-Pop Karaoke Highlight
+                  <option value="Hindi Energetic (hm_omega)">
+                    Hindi Male Anchor (hm_omega)
                   </option>
-                  <option value="cinematic_subtitle">
-                    Cinema Anamorphic Subtitle
+                  <option value="Hindi Deep Narrator (hm_psi)">
+                    Hindi Deep Narrator (hm_psi)
                   </option>
-                  <option value="bold_impact">
-                    High-Contrast Breaking Impact
+                  <option value="Hindi Crisp Female (hf_alpha)">
+                    Hindi Crisp Female (hf_alpha)
+                  </option>
+                  <option value="Hindi Expressive (hf_beta)">
+                    Hindi Expressive (hf_beta)
+                  </option>
+                  <option value="Kannada Indic Narrator">
+                    Kannada Indic Narrator
                   </option>
                 </select>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-xs text-[#a1a7b3] cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={settings.cinematic.enableSpeedRamp}
+              {charMsg && <p className="text-xs text-emerald-400">{charMsg}</p>}
+
+              <button
+                type="submit"
+                disabled={savingCharacters}
+                className="w-full py-2.5 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {savingCharacters ? "Saving..." : "Save Character"}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* TAB 3: SCENES & TEMPLATES */}
+        {activeTab === "templates" && (
+          <div className="space-y-5">
+            {/* Default Visual World Template Picker */}
+            <section className="rounded-lg border border-white/[0.08] bg-panel p-4 sm:p-5 space-y-4">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Default Video Style Templates
+                </h2>
+                <p className="text-xs text-[#9ca3af] mt-0.5">
+                  Pick the default visual world used when starting new projects.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {VIDEO_STYLE_PRESETS.map((preset) => {
+                  const selected = settings.defaultStylePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          defaultStylePreset: preset.id,
+                        })
+                      }
+                      className={`text-left rounded-lg border p-3.5 space-y-1.5 transition-colors ${
+                        selected
+                          ? "bg-tungsten/12 border-tungsten/70"
+                          : "bg-canvas border-white/[0.08] hover:border-white/20"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs font-bold text-white">
+                          {preset.label}
+                        </span>
+                        {selected && (
+                          <span className="text-[10.5px] font-semibold text-tungsten">
+                            Default
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11.5px] text-[#9ca3af] leading-relaxed">
+                        {preset.description}
+                      </p>
+                      <div className="text-[10.5px] text-[#6b7280] pt-1">
+                        {preset.bestFor}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Scene Grading, LUTs & Typography */}
+            <section className="rounded-lg border border-white/[0.08] bg-panel p-4 sm:p-5 space-y-4">
+              <h2 className="font-display text-base font-bold text-white">
+                Scene Grading, LUTs &amp; Captions
+              </h2>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {(
+                  [
+                    ["Drama Contrast & Chiaroscuro", "dramaContrast"],
+                    ["35mm Organic Film Grain", "filmGrain"],
+                    ["Beat-Drop Camera Shake", "beatShakeIntensity"],
+                    ["Cinema Vignette Darkness", "vignetteStrength"],
+                  ] as const
+                ).map(([label, key]) => (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex justify-between text-xs text-[#a1a7b3]">
+                      <span>{label}</span>
+                      <strong className="font-mono tabular-nums text-white">
+                        {settings.cinematic[key]}%
+                      </strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={settings.cinematic[key]}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          cinematic: {
+                            ...settings.cinematic,
+                            [key]: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-full accent-tungsten"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
+                  Color Grade LUT Preset
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {LUT_PRESETS.map((lut) => (
+                    <button
+                      key={lut.id}
+                      type="button"
+                      onClick={() =>
+                        setSettings({
+                          ...settings,
+                          cinematic: {
+                            ...settings.cinematic,
+                            lutPreset: lut.id,
+                          },
+                        })
+                      }
+                      className={`flex items-center gap-2.5 p-2.5 rounded-md border text-xs font-medium text-left transition-colors ${
+                        settings.cinematic.lutPreset === lut.id
+                          ? "bg-tungsten/12 border-tungsten/60 text-white"
+                          : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                      }`}
+                    >
+                      <span
+                        className="w-7 h-5 rounded shrink-0"
+                        style={{ background: lut.swatch }}
+                      />
+                      <span className="truncate">{lut.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Caption Typography Style
+                  </label>
+                  <select
+                    value={settings.cinematic.captionStyle}
                     onChange={(e) =>
                       setSettings({
                         ...settings,
                         cinematic: {
                           ...settings.cinematic,
-                          enableSpeedRamp: e.target.checked,
+                          captionStyle: e.target
+                            .value as AdminSettings["cinematic"]["captionStyle"],
                         },
                       })
                     }
-                    className="accent-tungsten"
-                  />
-                  Whip Ramp
-                </label>
-                <div className="flex p-0.5 rounded-md bg-inputbg border border-white/15">
-                  {([30, 60] as const).map((fps) => (
-                    <button
-                      key={fps}
-                      type="button"
-                      onClick={() =>
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="karaoke_pop">
+                      Word-Pop Karaoke Highlight
+                    </option>
+                    <option value="cinematic_subtitle">
+                      Cinema Anamorphic Subtitle
+                    </option>
+                    <option value="bold_impact">
+                      High-Contrast Breaking Impact
+                    </option>
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs text-[#a1a7b3] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.cinematic.enableSpeedRamp}
+                      onChange={(e) =>
                         setSettings({
                           ...settings,
-                          cinematic: { ...settings.cinematic, targetFps: fps },
+                          cinematic: {
+                            ...settings.cinematic,
+                            enableSpeedRamp: e.target.checked,
+                          },
                         })
                       }
-                      className={`px-2.5 py-1 rounded text-xs font-mono font-semibold transition-colors ${
-                        settings.cinematic.targetFps === fps
-                          ? "bg-elevated text-white"
-                          : "text-[#6b7280] hover:text-white"
-                      }`}
-                    >
-                      {fps}fps
-                    </button>
-                  ))}
+                      className="accent-tungsten"
+                    />
+                    Whip Speed Ramp
+                  </label>
+                  <div className="flex p-0.5 rounded-md bg-inputbg border border-white/15">
+                    {([30, 60] as const).map((fps) => (
+                      <button
+                        key={fps}
+                        type="button"
+                        onClick={() =>
+                          setSettings({
+                            ...settings,
+                            cinematic: {
+                              ...settings.cinematic,
+                              targetFps: fps,
+                            },
+                          })
+                        }
+                        className={`px-3 py-1 rounded text-xs font-mono font-semibold transition-colors ${
+                          settings.cinematic.targetFps === fps
+                            ? "bg-elevated text-white"
+                            : "text-[#6b7280] hover:text-white"
+                        }`}
+                      >
+                        {fps}fps
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
-                Default Cinema Realism Prompt Directive
-              </label>
-              <textarea
-                rows={3}
-                value={settings.cinematic.realismDirective}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    cinematic: {
-                      ...settings.cinematic,
-                      realismDirective: e.target.value,
-                    },
-                  })
-                }
-                className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-xs text-white focus:outline-none focus:border-tungsten leading-relaxed"
-              />
-            </div>
-          </section>
-        </div>
-
-        {/* Active Pipeline Skills */}
-        <section className="rounded-lg border border-white/[0.07] bg-panel p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold text-white">
-              Active Cinematic &amp; Multi-Style Pipeline Skills
-            </h2>
-            <span className="text-xs text-[#6b7280]">
-              6 modules automatically wired across script, visuals, and worker
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            {CINEMATIC_AND_VIRAL_SKILLS.map((skill, idx) => (
-              <div
-                key={skill.id}
-                className="rounded-md border border-white/[0.07] bg-canvas p-4 space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-xs font-bold text-white">
-                    0{idx + 1}. {skill.name}
-                  </span>
-                  <span className="text-[11px] font-mono text-[#6b7280]">
-                    {skill.layer}
-                  </span>
-                </div>
-                <p className="text-xs text-[#a1a7b3] leading-relaxed">
-                  {skill.summary}
-                </p>
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Default Cinema Realism Prompt Directive
+                </label>
+                <textarea
+                  rows={3}
+                  value={settings.cinematic.realismDirective}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      cinematic: {
+                        ...settings.cinematic,
+                        realismDirective: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-xs text-white focus:outline-none focus:border-tungsten leading-relaxed"
+                />
               </div>
-            ))}
+            </section>
+
+            {/* Pipeline Skills */}
+            <section className="rounded-lg border border-white/[0.08] bg-panel p-4 sm:p-5 space-y-3">
+              <h2 className="font-display text-base font-bold text-white">
+                Active Scene &amp; Director Skills
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {CINEMATIC_AND_VIRAL_SKILLS.map((skill, idx) => (
+                  <div
+                    key={skill.id}
+                    className="rounded-md border border-white/[0.07] bg-canvas p-3.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-bold text-white">
+                        0{idx + 1}. {skill.name}
+                      </span>
+                      <span className="text-[10.5px] font-mono text-[#6b7280]">
+                        {skill.layer}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#a1a7b3] leading-relaxed">
+                      {skill.summary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
-        </section>
+        )}
       </main>
     </div>
   );
