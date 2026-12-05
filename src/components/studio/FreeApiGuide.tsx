@@ -218,8 +218,6 @@ export function FreeApiGuide({
                 gemini-4-hydrogen
                 <br />
                 gemini-3.1-flash-lite
-                <br />
-                gemini-3.5-flash-lite
               </td>
               <td className="py-3.5 px-4 font-semibold text-emerald-400">
                 YES — 100% Free

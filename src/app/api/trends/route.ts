@@ -251,7 +251,14 @@ export async function GET(req: Request) {
           ? requestedModel
           : settings.textModel || DEFAULT_TEXT_MODEL;
 
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const ai = new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
       const candidateList = stories
         .slice(0, 12)
         .map((s, i) => `${i}: [${s.source}] ${s.title}`)
@@ -259,14 +266,11 @@ export async function GET(req: Request) {
       const angleLabel =
         VIRAL_ANGLES.find((a) => a.id === angle)?.label || "All Viral Angles";
 
-      const res = await ai.models.generateContent({
-        model: modelId,
-        contents: `You are an Indian Instagram Reels & YouTube Shorts editor.
+      const rankPrompt = `You are an Indian Instagram Reels & YouTube Shorts editor.
 Filter Context: State=${stateObj.label}, Categories=${activeCats.map((c) => c.label).join(", ")}, DesiredAngle=${angleLabel}.
 Candidates:
 ${candidateList}
 
-Use Google Search to check live IG Reels / YT Shorts interest around these topics in India right now.
 Score each candidate 0-100 for Reel virality (DM Shares + Watch Time + Visual Drama), pick its best viralAngle ("dm_share"|"shock_stat"|"debate"|"explainer"), and write a 1-line hookIdea.
 Return strictly JSON:
 {
@@ -274,12 +278,27 @@ Return strictly JSON:
   "viralFormats": ["string (3 items)"],
   "recommendedHookStyles": ["string (2-3 items)"],
   "suggestedBpmRange": "126-132 BPM"
-}`,
-        config: {
-          tools: [{ googleSearch: {} }],
-          responseMimeType: "application/json",
-        },
-      });
+}`;
+
+      let res;
+      try {
+        res = await ai.models.generateContent({
+          model: modelId,
+          contents: rankPrompt,
+          config: settings.freeKeyOnlyMode
+            ? { responseMimeType: "application/json" }
+            : {
+                tools: [{ googleSearch: {} }],
+                responseMimeType: "application/json",
+              },
+        });
+      } catch {
+        res = await ai.models.generateContent({
+          model: DEFAULT_TEXT_MODEL,
+          contents: rankPrompt,
+          config: { responseMimeType: "application/json" },
+        });
+      }
 
       if (res.text) {
         const parsed = JSON.parse(res.text);

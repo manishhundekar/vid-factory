@@ -5,6 +5,7 @@ import { CharacterProfile, VideoStylePreset } from "@/lib/creativeCatalog";
 import {
   DEFAULT_FREE_TEXT_MODEL,
   DEFAULT_TEXT_MODEL,
+  FREE_TEXT_FALLBACK_CHAIN,
   isFreeTierModel,
   isRetiredOrUnsupportedModel,
   normalizeModelId,
@@ -24,6 +25,65 @@ function stripJsonFences(raw: string): string {
     .replace(/^```\s*/i, "")
     .replace(/```\s*$/i, "")
     .trim();
+}
+
+function isQuotaOrMissingError(msg: string): boolean {
+  return (
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("quota") ||
+    msg.includes("404") ||
+    msg.includes("NOT_FOUND")
+  );
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  candidateModels: string[],
+  prompt: string,
+  trySearchGrounding: boolean
+) {
+  let lastError: unknown = null;
+
+  for (const model of candidateModels) {
+    // Only attempt Google Search Grounding when billing is unlocked (free keys often have 0 search quota and throw 429)
+    if (trySearchGrounding) {
+      try {
+        const res = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            tools: [{ googleSearch: {} }],
+            responseMimeType: "application/json",
+          },
+        });
+        if (res.text) return { response: res, modelUsed: model };
+      } catch (searchErr) {
+        lastError = searchErr;
+        // Fall through immediately to plain JSON generation without googleSearch
+      }
+    }
+
+    try {
+      const res = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+        },
+      });
+      if (res.text) return { response: res, modelUsed: model };
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isQuotaOrMissingError(msg)) {
+        throw err;
+      }
+      // On 429 RESOURCE_EXHAUSTED or 404 NOT_FOUND for this specific model, try next free-tier fallback model
+    }
+  }
+
+  throw lastError || new Error("No Gemini model succeeded.");
 }
 
 export async function POST(req: Request) {
@@ -81,14 +141,18 @@ export async function POST(req: Request) {
         : settings.freeKeyOnlyMode;
 
     const cleanedOverride = normalizeModelId(overrideModel || "");
-    let modelId =
+    let primaryModel =
       cleanedOverride && !isRetiredOrUnsupportedModel(cleanedOverride)
         ? cleanedOverride
         : settings.textModel || DEFAULT_TEXT_MODEL;
 
-    if (enforceFree && !isFreeTierModel(modelId)) {
-      modelId = DEFAULT_FREE_TEXT_MODEL;
+    if (enforceFree && !isFreeTierModel(primaryModel)) {
+      primaryModel = DEFAULT_FREE_TEXT_MODEL;
     }
+
+    const candidateModels = Array.from(
+      new Set([primaryModel, ...FREE_TEXT_FALLBACK_CHAIN])
+    );
 
     const ai = new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY,
@@ -113,34 +177,13 @@ export async function POST(req: Request) {
       }
     );
 
-    let response;
-    try {
-      response = await ai.models.generateContent({
-        model: modelId,
-        contents: prompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          responseMimeType: "application/json",
-        },
-      });
-    } catch (searchErr) {
-      const errMsg =
-        searchErr instanceof Error ? searchErr.message : String(searchErr);
-      if (
-        errMsg.includes("402") ||
-        errMsg.includes("RESOURCE_EXHAUSTED") ||
-        errMsg.includes("404")
-      ) {
-        throw searchErr;
-      }
-      response = await ai.models.generateContent({
-        model: modelId,
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-        },
-      });
-    }
+    // Avoid googleSearch tool in Free-Key-Only mode because free tier search grounding frequently triggers 429 RESOURCE_EXHAUSTED
+    const { response, modelUsed } = await generateWithFallback(
+      ai,
+      candidateModels,
+      prompt,
+      !enforceFree
+    );
 
     const rawText = stripJsonFences(response.text || "{}");
     const generated = JSON.parse(rawText);
@@ -162,7 +205,7 @@ export async function POST(req: Request) {
       assetKeys: { imagenStills: {}, flowClips: {} },
       settings: {
         ...settings,
-        textModel: modelId,
+        textModel: modelUsed,
         freeKeyOnlyMode: enforceFree,
       },
     });
@@ -192,18 +235,22 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       manifest,
-      modelUsed: modelId,
+      modelUsed,
       freeKeyOnlyMode: enforceFree,
     });
   } catch (err) {
-    const msg =
+    const rawMsg =
       err instanceof Error ? err.message : "Failed to generate script";
-    const status =
-      msg.includes("402") || msg.includes("RESOURCE_EXHAUSTED")
-        ? 402
-        : msg.includes("404") || msg.includes("NOT_FOUND")
-        ? 404
-        : 500;
-    return NextResponse.json({ error: msg }, { status });
+    const isQuota =
+      rawMsg.includes("429") || rawMsg.includes("RESOURCE_EXHAUSTED");
+    const isBilling = rawMsg.includes("402");
+    const isMissing = rawMsg.includes("404") || rawMsg.includes("NOT_FOUND");
+
+    const friendlyError = isQuota
+      ? "Gemini API quota exceeded (429 RESOURCE_EXHAUSTED) across available free models. Free-tier keys have per-minute/daily caps (or 0 quota on some preview models)—wait 60 seconds and retry with Gemini 4 Hydrogen, or check your quota at ai.dev/rate-limit / attach a billing-enabled key."
+      : rawMsg;
+
+    const status = isQuota ? 429 : isBilling ? 402 : isMissing ? 404 : 500;
+    return NextResponse.json({ error: friendlyError }, { status });
   }
 }

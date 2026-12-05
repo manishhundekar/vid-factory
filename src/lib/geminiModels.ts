@@ -18,15 +18,16 @@ const PAID_ONLY_PATTERNS = [
   "gemini-omni",
   "genie-",
   "lyria-",
+  "-pro",
 ];
 
 export function isFreeTierModel(id: string): boolean {
   const lower = id.toLowerCase();
   if (PAID_ONLY_PATTERNS.some((p) => lower.includes(p))) return false;
   return (
-    lower.includes("flash-lite") ||
-    lower.includes("flash") ||
-    lower.includes("gemini-4-hydrogen")
+    lower === "gemini-4-hydrogen" ||
+    lower === "gemini-3.1-flash-lite" ||
+    lower.includes("flash")
   );
 }
 
@@ -37,21 +38,14 @@ export const CURATED_TEXT_MODELS: ModelOption[] = [
     label: "Gemini 4 Hydrogen (Free Tier Recommended)",
     kind: "text",
     freeTier: true,
-    notes: "Fast multimodal storyboard & JSON generation on free Google API key",
+    notes: "Primary free-tier multimodal storyboard & JSON model",
   },
   {
     id: "gemini-3.1-flash-lite",
-    label: "Gemini 3.1 Flash-Lite (Free Tier Ultra-Fast)",
+    label: "Gemini 3.1 Flash-Lite (Free Tier Fast)",
     kind: "text",
     freeTier: true,
-    notes: "Highest free-tier daily throughput for rapid drafts",
-  },
-  {
-    id: "gemini-3.5-flash-lite",
-    label: "Gemini 3.5 Flash-Lite (Free Tier Fast)",
-    kind: "text",
-    freeTier: true,
-    notes: "Balanced low-latency free tier model",
+    notes: "High-throughput free-tier Flash-Lite model",
   },
   {
     id: "gemini-4-neon",
@@ -89,7 +83,11 @@ export const CURATED_IMAGE_MODELS: ModelOption[] = [
 ];
 
 export const DEFAULT_TEXT_MODEL = "gemini-4-hydrogen";
-export const DEFAULT_FREE_TEXT_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_FREE_TEXT_MODEL = "gemini-4-hydrogen";
+export const FREE_TEXT_FALLBACK_CHAIN = [
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+];
 export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 
 export function normalizeModelId(rawName: string): string {

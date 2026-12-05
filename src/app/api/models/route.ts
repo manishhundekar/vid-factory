@@ -68,9 +68,16 @@ export async function GET() {
     }
 
     textModels.sort((a, b) => {
-      if (a.id === "gemini-3.5-flash-lite") return -1;
-      if (b.id === "gemini-3.5-flash-lite") return 1;
-      return b.id.localeCompare(a.id);
+      const rank = (m: ModelOption) =>
+        m.id === "gemini-4-hydrogen"
+          ? 0
+          : m.id === "gemini-3.1-flash-lite"
+          ? 1
+          : m.freeTier
+          ? 2
+          : 3;
+      const diff = rank(a) - rank(b);
+      return diff !== 0 ? diff : b.id.localeCompare(a.id);
     });
     imageModels.sort((a, b) => b.id.localeCompare(a.id));
 
