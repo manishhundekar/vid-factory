@@ -5,7 +5,10 @@ import { createPresignedPutUrl, isR2Configured } from "@/lib/r2";
 export async function POST(req: Request) {
   const authed = await isAdminAuthenticated();
   if (!authed) {
-    return NextResponse.json({ error: "Admin login required" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Admin login required" },
+      { status: 401 }
+    );
   }
   if (!isR2Configured()) {
     return NextResponse.json(
@@ -18,7 +21,7 @@ export async function POST(req: Request) {
       jobId: string;
       filename: string;
       contentType: string;
-      kind: "flow_clip" | "flow_image" | "custom_bgm";
+      kind: "flow_clip" | "flow_image" | "custom_bgm" | "character_ref";
     };
     const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
     const key =
@@ -26,6 +29,8 @@ export async function POST(req: Request) {
         ? `jobs/${jobId}/audio_${safeName}`
         : kind === "flow_image"
         ? `jobs/${jobId}/imagen_${safeName}`
+        : kind === "character_ref"
+        ? `characters/${jobId}_${safeName}`
         : `jobs/${jobId}/flow_${safeName}`;
     const uploadUrl = await createPresignedPutUrl(
       key,
@@ -33,7 +38,8 @@ export async function POST(req: Request) {
     );
     return NextResponse.json({ key, uploadUrl });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to create upload URL";
+    const msg =
+      err instanceof Error ? err.message : "Failed to create upload URL";
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VideoStylePresetEnum } from "./creativeCatalog";
 import {
   DEFAULT_IMAGE_MODEL,
   DEFAULT_TEXT_MODEL,
@@ -24,11 +25,17 @@ export const LutPresetEnum = z.enum([
   "noir_breaking",
   "golden_documentary",
   "clean_tech",
+  "vibrant_cartoon",
 ]);
 export const CaptionStyleEnum = z.enum([
   "karaoke_pop",
   "cinematic_subtitle",
   "bold_impact",
+]);
+export const ImageProviderEnum = z.enum([
+  "flow_manual_only",
+  "hf_free_worker",
+  "gemini_paid_api",
 ]);
 
 const ValidTextModel = z
@@ -57,6 +64,9 @@ export const AdminSettingsSchema = z.object({
   executionTarget: ExecutionTargetEnum.default("gh_actions"),
   textModel: ValidTextModel,
   imageModel: ValidImageModel,
+  freeKeyOnlyMode: z.boolean().default(true),
+  imageProvider: ImageProviderEnum.default("flow_manual_only"),
+  defaultStylePreset: VideoStylePresetEnum.default("cinema"),
   zeroExtraAccountMode: z.literal(true).default(true),
   cinematic: z.object({
     dramaContrast: z.number().min(0).max(100).default(85),

@@ -1,0 +1,2318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reel Factory — Flexible Studio UI/UX &amp; 100% Free API Plan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #090a0c;
+      --bg-panel: #111317;
+      --bg-surface: #171a20;
+      --bg-elevated: #1e222a;
+      --bg-input: #0c0e11;
+
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --border-active: rgba(229, 160, 13, 0.55);
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #a1a7b3;
+      --text-muted: #6b7280;
+
+      --accent: #e5a00d;
+      --accent-hover: #f0b024;
+      --accent-soft: rgba(229, 160, 13, 0.12);
+      --accent-text: #111317;
+
+      --success: #22c55e;
+      --success-soft: rgba(34, 197, 94, 0.12);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.12);
+      --info: #38bdf8;
+      --info-soft: rgba(56, 189, 248, 0.12);
+
+      --font-display: 'Plus Jakarta Sans', -apple-system, sans-serif;
+      --font-body: 'DM Sans', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+
+    /* ============================================================
+       PLAN SHELL HEADER (3-Zone Top Bar Contract)
+    ============================================================ */
+    .plan-header {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      background: rgba(9, 10, 12, 0.94);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .plan-header-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+    .plan-brand {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-decoration: none;
+    }
+    .plan-nav {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .plan-nav-btn {
+      background: none;
+      border: none;
+      padding: 18px 0;
+      color: var(--text-secondary);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      position: relative;
+      transition: color 160ms var(--ease-out);
+    }
+    .plan-nav-btn:hover { color: var(--text-primary); }
+    .plan-nav-btn.active { color: var(--text-primary); font-weight: 600; }
+    .plan-nav-btn.active::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 2px;
+      background: var(--accent);
+    }
+    .plan-cta {
+      background: var(--accent);
+      color: var(--accent-text);
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 8px 16px;
+      font-family: var(--font-display);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 150ms var(--ease-out);
+    }
+    .plan-cta:hover { background: var(--accent-hover); }
+
+    /* ============================================================
+       MAIN CONTAINER & SECTIONS
+    ============================================================ */
+    .shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+    .view-section { display: none; }
+    .view-section.active { display: block; animation: fadeSlide 180ms var(--ease-out); }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .intro-strip {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .intro-strip h1 {
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      margin: 0 0 6px;
+      text-wrap: balance;
+    }
+    .intro-strip p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      max-width: 76ch;
+    }
+    .meta-inline {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+    .meta-inline strong { color: var(--text-secondary); font-weight: 600; }
+
+    /* ============================================================
+       APP FRAME CHROME
+    ============================================================ */
+    .app-frame {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .studio-topbar {
+      height: 52px;
+      padding: 0 20px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .studio-wordmark {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+    .studio-nav-links { display: flex; align-items: center; gap: 22px; overflow-x: auto; }
+    .studio-nav-link {
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 15px 0;
+      position: relative;
+      white-space: nowrap;
+      transition: color 150ms var(--ease-out);
+    }
+    .studio-nav-link:hover { color: var(--text-primary); }
+    .studio-nav-link.active { color: var(--text-primary); font-weight: 600; }
+    .studio-nav-link.active::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 2px;
+      background: var(--accent);
+    }
+    .studio-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+
+    .workspace-toolbar {
+      min-height: 44px;
+      padding: 6px 20px;
+      background: var(--bg-canvas);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+    .toolbar-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .toolbar-sep { color: var(--border-strong); }
+
+    /* ============================================================
+       BUTTONS & FORM CONTROLS
+    ============================================================ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+    }
+    .btn-primary { background: var(--accent); color: var(--accent-text); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+    .btn-secondary:hover { background: var(--bg-elevated); border-color: rgba(255,255,255,0.24); }
+    .btn-ghost { background: transparent; color: var(--text-secondary); padding: 6px 10px; }
+    .btn-ghost:hover { background: var(--bg-surface); color: var(--text-primary); }
+    .btn-danger-ghost { background: transparent; color: #f87171; padding: 6px 10px; }
+    .btn-danger-ghost:hover { background: var(--danger-soft); }
+    .btn-success { background: var(--success); color: #052e16; }
+    .btn-success:hover { background: #4ade80; }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+    .btn-xs { padding: 4px 8px; font-size: 11px; }
+    .btn-full { width: 100%; }
+
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .field-hint { font-size: 11px; color: var(--text-muted); }
+
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      padding: 8px 11px;
+      outline: none;
+      transition: border-color 150ms var(--ease-out);
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
+    .textarea { resize: vertical; line-height: 1.5; }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      gap: 2px;
+    }
+    .segmented button {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 140ms var(--ease-out);
+    }
+    .segmented button:hover { color: var(--text-primary); }
+    .segmented button.active { background: var(--bg-elevated); color: var(--text-primary); font-weight: 600; }
+
+    /* ============================================================
+       STYLE STRIP INSIDE DIRECTOR
+    ============================================================ */
+    .style-preset-bar {
+      padding: 10px 20px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .style-buttons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .style-btn {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 140ms var(--ease-out);
+    }
+    .style-btn:hover { border-color: var(--border-strong); color: var(--text-primary); }
+    .style-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--border-active);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       VIEW 1: 3-PANE DIRECTOR WORKSPACE
+    ============================================================ */
+    .director-grid {
+      display: grid;
+      grid-template-columns: 325px minmax(0, 1fr) 345px;
+      min-height: 760px;
+    }
+    .pane { display: flex; flex-direction: column; min-width: 0; }
+    .pane-left { background: var(--bg-panel); border-right: 1px solid var(--border-subtle); }
+    .pane-center { background: var(--bg-canvas); display: flex; flex-direction: column; justify-content: space-between; }
+    .pane-right { background: var(--bg-panel); border-left: 1px solid var(--border-subtle); }
+
+    .pane-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 16px;
+      gap: 16px;
+      background: var(--bg-panel);
+      overflow-x: auto;
+    }
+    .pane-tab {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 12px 0;
+      cursor: pointer;
+      position: relative;
+      white-space: nowrap;
+    }
+    .pane-tab:hover { color: var(--text-secondary); }
+    .pane-tab.active { color: var(--text-primary); }
+    .pane-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: -1px;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .pane-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .divider { height: 1px; background: var(--border-subtle); width: 100%; }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    /* Center Stage: 9:16 Vertical Monitor */
+    .stage-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 24px 14px;
+    }
+    .stage-controls-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .reel-monitor {
+      width: 280px;
+      aspect-ratio: 9 / 16;
+      border-radius: 16px;
+      background: #0d1117;
+      border: 1px solid var(--border-strong);
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    /* Style + LUT visual backgrounds for the monitor */
+    .monitor-bg { position: absolute; inset: 0; z-index: 1; transition: background 240ms var(--ease-out); }
+    .reel-monitor[data-style="cinema"] .monitor-bg {
+      background:
+        radial-gradient(circle at 72% 22%, rgba(229, 160, 13, 0.36), transparent 52%),
+        radial-gradient(circle at 22% 76%, rgba(14, 116, 144, 0.44), transparent 56%),
+        linear-gradient(175deg, #0b1922 0%, #111820 48%, #090b0f 100%);
+    }
+    .reel-monitor[data-style="realistic_human"] .monitor-bg {
+      background:
+        radial-gradient(circle at 50% 28%, rgba(251, 191, 36, 0.25), transparent 55%),
+        radial-gradient(circle at 20% 80%, rgba(71, 85, 105, 0.35), transparent 50%),
+        linear-gradient(180deg, #1a1715 0%, #141312 52%, #0a0a0b 100%);
+    }
+    .reel-monitor[data-style="cartoon_3d"] .monitor-bg {
+      background:
+        radial-gradient(circle at 74% 22%, rgba(56, 189, 248, 0.42), transparent 52%),
+        radial-gradient(circle at 20% 72%, rgba(251, 146, 60, 0.38), transparent 56%),
+        linear-gradient(180deg, #172554 0%, #1e293b 52%, #0f172a 100%);
+    }
+    .reel-monitor[data-style="cartoon_2d"] .monitor-bg {
+      background:
+        radial-gradient(circle at 65% 24%, rgba(245, 158, 11, 0.42), transparent 52%),
+        radial-gradient(circle at 25% 75%, rgba(239, 68, 68, 0.3), transparent 55%),
+        linear-gradient(180deg, #271710 0%, #181316 55%, #0c0a0d 100%);
+    }
+    .reel-monitor[data-style="documentary"] .monitor-bg {
+      background:
+        radial-gradient(circle at 55% 24%, rgba(148, 163, 184, 0.22), transparent 55%),
+        linear-gradient(180deg, #17191d 0%, #101215 58%, #090a0c 100%);
+    }
+    .reel-monitor[data-style="custom"] .monitor-bg {
+      background:
+        radial-gradient(circle at 50% 30%, rgba(34, 197, 94, 0.22), transparent 55%),
+        linear-gradient(180deg, #111815 0%, #0d1114 55%, #080a0c 100%);
+    }
+
+    .monitor-visual-graphic {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px 145px;
+      text-align: center;
+    }
+    .monitor-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      background: linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.06) 42%, rgba(0,0,0,0.88) 100%);
+    }
+    .monitor-safezone {
+      position: absolute; inset: 0; z-index: 6; pointer-events: none; opacity: 0; transition: opacity 160ms var(--ease-out);
+    }
+    .monitor-safezone.visible { opacity: 1; }
+    .safe-top {
+      position: absolute; top: 0; left: 0; right: 0; height: 11%;
+      background: rgba(239, 68, 68, 0.14); border-bottom: 1px dashed rgba(239, 68, 68, 0.65);
+      display: flex; align-items: flex-end; justify-content: center; font-size: 9px; font-family: var(--font-mono); color: #fca5a5; padding-bottom: 3px;
+    }
+    .safe-right {
+      position: absolute; top: 45%; right: 0; width: 17%; height: 35%;
+      background: rgba(239, 68, 68, 0.14); border: 1px dashed rgba(239, 68, 68, 0.65); border-right: none;
+      display: flex; align-items: center; justify-content: center; writing-mode: vertical-rl; font-size: 9px; font-family: var(--font-mono); color: #fca5a5;
+    }
+    .safe-bottom {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 21%;
+      background: rgba(239, 68, 68, 0.14); border-top: 1px dashed rgba(239, 68, 68, 0.65);
+      display: flex; align-items: flex-start; justify-content: center; font-size: 9px; font-family: var(--font-mono); color: #fca5a5; padding-top: 4px;
+    }
+    .monitor-hud-top {
+      position: absolute; top: 14px; left: 14px; right: 14px; z-index: 4;
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 10px; font-family: var(--font-mono); color: rgba(255,255,255,0.78);
+    }
+    .monitor-content { position: relative; z-index: 4; padding: 0 18px 80px; text-align: center; }
+    .monitor-headline {
+      font-family: var(--font-display); font-size: 18px; font-weight: 800; line-height: 1.2;
+      color: #ffffff; margin: 0 0 8px; text-shadow: 0 2px 14px rgba(0,0,0,0.85); text-wrap: balance;
+    }
+    .monitor-subtext { font-size: 11.5px; color: rgba(243,244,246,0.86); margin: 0 0 14px; line-height: 1.38; }
+    .monitor-caption-box {
+      display: inline-block; background: rgba(9,10,12,0.8); padding: 6px 11px; border-radius: 6px;
+      font-size: 12px; font-weight: 700; color: #fff;
+    }
+    .monitor-caption-box .kw { color: var(--accent); }
+    .monitor-footer {
+      width: 100%; max-width: 560px; margin-top: 12px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-secondary);
+    }
+
+    /* Timeline Dock */
+    .timeline-dock {
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      padding: 12px 18px 16px;
+    }
+    .timeline-header {
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; gap: 8px;
+    }
+    .timeline-track { display: flex; gap: 6px; width: 100%; overflow-x: auto; padding-bottom: 4px; }
+    .scene-block {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      text-align: left;
+      cursor: pointer;
+      min-width: 112px;
+      transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .scene-block:hover { background: var(--bg-elevated); border-color: var(--border-strong); }
+    .scene-block.selected { background: rgba(229, 160, 13, 0.11); border-color: var(--accent); }
+    .scene-block-top { display: flex; justify-content: space-between; font-size: 10.5px; font-family: var(--font-mono); color: var(--text-muted); }
+    .scene-block.selected .scene-block-top { color: var(--accent); }
+    .scene-block-title { font-size: 11.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .scene-block-meta { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .asset-ready-text { color: var(--success); }
+
+    .audio-track-bar {
+      margin-top: 8px; height: 28px; border-radius: var(--radius-sm);
+      background: var(--bg-input); border: 1px solid var(--border-subtle);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
+      font-size: 11px; color: var(--text-secondary);
+      background-image: repeating-linear-gradient(90deg, transparent, transparent 22px, rgba(229,160,13,0.16) 22px, rgba(229,160,13,0.16) 23px);
+    }
+
+    .render-bar {
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      padding: 12px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .progress-track { flex: 1; min-width: 160px; height: 6px; background: var(--bg-input); border-radius: 99px; overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--accent); transition: width 350ms var(--ease-out); }
+
+    .asset-preview-box {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      padding: 13px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .prompt-box {
+      font-size: 11.5px; color: var(--text-secondary); background: var(--bg-surface);
+      border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 9px 10px; line-height: 1.48;
+    }
+
+    /* ============================================================
+       VIEW 2: CHARACTER & STYLE LAB (NEW!)
+    ============================================================ */
+    .lab-grid {
+      padding: 24px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 24px;
+    }
+    .panel-box {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel-box h2 {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .cast-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .cast-card {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 150ms var(--ease-out);
+    }
+    .cast-card:hover { border-color: var(--border-strong); }
+    .cast-avatar {
+      width: 48px; height: 48px; border-radius: 10px;
+      display: grid; place-items: center;
+      font-family: var(--font-display); font-weight: 800; font-size: 18px;
+      flex-shrink: 0;
+    }
+    .style-gallery {
+      padding: 0 24px 24px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .style-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    .style-card h3 { font-family: var(--font-display); font-size: 14.5px; margin: 0; }
+    .style-card p { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
+
+    /* ============================================================
+       VIEW 3: DISCOVERY DESK
+    ============================================================ */
+    .discovery-layout { padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+    .filter-strip {
+      display: grid;
+      grid-template-columns: 200px 130px 155px 185px minmax(170px, 1fr) auto;
+      gap: 10px; align-items: end;
+    }
+    .category-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .cat-btn {
+      background: var(--bg-panel); border: 1px solid var(--border-subtle); color: var(--text-secondary);
+      border-radius: var(--radius-sm); padding: 6px 12px; font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .cat-btn.active { background: var(--accent-soft); border-color: var(--border-active); color: var(--text-primary); font-weight: 600; }
+    .demand-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 12px 16px; background: var(--bg-panel); border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md); font-size: 12.5px; color: var(--text-secondary);
+    }
+
+    /* ============================================================
+       TABLES & SPEC GRIDS
+    ============================================================ */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+    .data-table th {
+      text-align: left; padding: 11px 16px; font-size: 11.5px; font-weight: 600;
+      color: var(--text-muted); border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface);
+    }
+    .data-table td {
+      padding: 13px 16px; border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top; font-size: 13px; color: var(--text-secondary);
+    }
+    .data-table td strong { color: var(--text-primary); }
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table tbody tr:hover { background: var(--bg-surface); }
+
+    .spec-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 24px; }
+    .spec-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 24px; }
+    .spec-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .spec-card h3 { font-family: var(--font-display); font-size: 15px; font-weight: 700; margin: 0; }
+    .spec-card p { margin: 0; color: var(--text-secondary); font-size: 13px; }
+
+    /* Free Tier Calculator Box */
+    .calc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 22px;
+      margin-bottom: 24px;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .kpi-item span { display: block; font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; }
+    .kpi-item strong { font-size: 20px; font-family: var(--font-mono); color: var(--text-primary); }
+
+    /* Admin Grid */
+    .admin-grid { padding: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .choice-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .choice-tile {
+      background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+      padding: 11px 12px; text-align: left; cursor: pointer; color: var(--text-secondary);
+    }
+    .choice-tile.active { background: var(--accent-soft); border-color: var(--border-active); color: var(--text-primary); }
+    .choice-tile strong { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
+    .choice-tile span { font-size: 11px; color: var(--text-muted); }
+
+    .slider-row { display: flex; flex-direction: column; gap: 6px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-secondary); }
+    .slider-head strong { color: var(--text-primary); font-family: var(--font-mono); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    .lut-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .lut-card {
+      background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+      padding: 9px 10px; cursor: pointer; display: flex; align-items: center; gap: 10px;
+      color: var(--text-secondary); font-size: 12px; font-weight: 500;
+    }
+    .lut-card.active { border-color: var(--accent); color: var(--text-primary); background: var(--accent-soft); }
+    .lut-swatch { width: 28px; height: 20px; border-radius: 4px; flex-shrink: 0; }
+
+    .proto-toast {
+      position: fixed; bottom: 24px; right: 24px;
+      background: var(--bg-elevated); border: 1px solid var(--border-active);
+      color: var(--text-primary); padding: 10px 16px; border-radius: var(--radius-sm);
+      font-size: 12.5px; box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+      opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 180ms var(--ease-out); z-index: 100;
+    }
+    .proto-toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1180px) {
+      .director-grid { grid-template-columns: 285px minmax(0, 1fr) 300px; }
+      .filter-strip { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 960px) {
+      .director-grid, .lab-grid, .admin-grid, .spec-grid-3, .spec-grid-2, .calc-grid, .style-gallery, .cast-grid { grid-template-columns: 1fr; }
+      .pane-left, .pane-right { border: none; border-bottom: 1px solid var(--border-subtle); }
+      .filter-strip { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOP PLAN NAVIGATION -->
+  <header class="plan-header">
+    <div class="plan-header-inner">
+      <a href="#director" class="plan-brand" onclick="switchPlanView('director'); return false;">Reel Factory Revamp Plan</a>
+
+      <nav class="plan-nav" aria-label="Blueprint sections">
+        <button class="plan-nav-btn active" data-view="director" onclick="switchPlanView('director')">1. Flexible Director</button>
+        <button class="plan-nav-btn" data-view="characters" onclick="switchPlanView('characters')">2. Characters &amp; Styles</button>
+        <button class="plan-nav-btn" data-view="discovery" onclick="switchPlanView('discovery')">3. Discovery Desk</button>
+        <button class="plan-nav-btn" data-view="freeapi" onclick="switchPlanView('freeapi')">4. 100% Free Google API Plan</button>
+        <button class="plan-nav-btn" data-view="admin" onclick="switchPlanView('admin')">5. Admin Control</button>
+        <button class="plan-nav-btn" data-view="blueprint" onclick="switchPlanView('blueprint')">6. Implementation Spec</button>
+      </nav>
+
+      <button class="plan-cta" onclick="switchPlanView('freeapi')">See ₹0 API Architecture</button>
+    </div>
+  </header>
+
+  <main class="shell">
+
+    <!-- ============================================================
+         VIEW 1: FLEXIBLE 3-PANE DIRECTOR STUDIO
+    ============================================================ -->
+    <section id="view-director" class="view-section active">
+      <div class="intro-strip">
+        <div>
+          <h1>Flexible Multi-Style Video Director (No Fixed Template Lock)</h1>
+          <p>
+            Switch freely between <strong>Photorealistic Cinema</strong>, <strong>Realistic Human Presenters</strong>, <strong>3D Pixar-Style Cartoons</strong>, <strong>2D Comic / Anime</strong>, <strong>Editorial Documentary</strong>, or <strong>Custom Freeform</strong>. Assign recurring characters to any scene, add or remove scenes dynamically, and run in <strong>100% Free Google Key Mode</strong>.
+          </p>
+        </div>
+        <div class="meta-inline">
+          <span><strong>Click styles below</strong> to see the 9:16 studio adapt live</span>
+          <span>·</span>
+          <span><strong>+ Add / Reorder / Delete</strong> scenes directly on the timeline</span>
+        </div>
+      </div>
+
+      <div class="app-frame">
+        <!-- App Top Bar -->
+        <div class="studio-topbar">
+          <div class="studio-wordmark">Reel Factory</div>
+          <div class="studio-nav-links">
+            <button class="studio-nav-link" onclick="switchPlanView('discovery')">Discover</button>
+            <button class="studio-nav-link active">Director</button>
+            <button class="studio-nav-link" onclick="switchPlanView('characters')">Characters</button>
+            <button class="studio-nav-link" onclick="switchPlanView('admin')">Settings</button>
+          </div>
+          <div class="studio-actions">
+            <button class="btn btn-primary btn-sm" onclick="simulateRender()">Dispatch Cloud Render</button>
+          </div>
+        </div>
+
+        <!-- Contextual Toolbar: Free-Key Mode + Engine + Draft Restore -->
+        <div class="workspace-toolbar">
+          <div class="toolbar-group">
+            <label style="display:inline-flex; align-items:center; gap:7px; color:var(--success); font-weight:600; cursor:pointer;">
+              <input id="free-mode-toggle" type="checkbox" checked style="accent-color:var(--success);" onchange="toggleFreeMode(this.checked)" />
+              100% Free Key Mode
+            </label>
+            <span class="toolbar-sep">/</span>
+            <span id="toolbar-model-info">Script: <strong style="color:var(--text-primary)">gemini-4-hydrogen (Free)</strong></span>
+            <span class="toolbar-sep">/</span>
+            <span id="toolbar-media-info">Visuals: <strong style="color:var(--text-primary)">HF Free Worker + Flow Bridge (₹0)</strong></span>
+          </div>
+          <div class="toolbar-group">
+            <span class="tabular" style="color:var(--text-muted);">Session API calls: 1 / 1,500 free</span>
+            <select class="select" style="width:205px; padding:4px 8px; font-size:11.5px;" onchange="showToast('Restored draft from Cloudflare R2 (0 API tokens burned)')">
+              <option>Restore R2 Draft (4 saved)...</option>
+              <option>Chintu Learns UPI Safety (3D Cartoon)</option>
+              <option>Bengaluru Tech Anchor Brief (Realistic Human)</option>
+              <option>ISRO Gaganyaan Cinema (Photorealistic)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- NEW: Flexible Visual Style & Format Switcher Bar -->
+        <div class="style-preset-bar">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-size:12px; font-weight:600; color:var(--text-secondary);">Visual World:</span>
+            <div class="style-buttons">
+              <button class="style-btn active" data-style="cinema" onclick="switchVisualStyle('cinema', this)">Photorealistic Cinema</button>
+              <button class="style-btn" data-style="realistic_human" onclick="switchVisualStyle('realistic_human', this)">Realistic Human</button>
+              <button class="style-btn" data-style="cartoon_3d" onclick="switchVisualStyle('cartoon_3d', this)">3D Cartoon</button>
+              <button class="style-btn" data-style="cartoon_2d" onclick="switchVisualStyle('cartoon_2d', this)">2D Cartoon / Anime</button>
+              <button class="style-btn" data-style="documentary" onclick="switchVisualStyle('documentary', this)">Documentary / Data</button>
+              <button class="style-btn" data-style="custom" onclick="switchVisualStyle('custom', this)">Custom Freeform</button>
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-xs" onclick="switchPlanView('characters')">Manage Cast (3 Characters)</button>
+        </div>
+
+        <!-- 3-Pane Director Workspace -->
+        <div class="director-grid">
+
+          <!-- LEFT PANE: Story Prompt, Style Customizer, Cast & Audio -->
+          <aside class="pane pane-left">
+            <div class="pane-tabs">
+              <button class="pane-tab active" data-left-tab="brief" onclick="switchLeftTab('brief')">Brief &amp; Style</button>
+              <button class="pane-tab" data-left-tab="script" onclick="switchLeftTab('script')">Voiceover</button>
+              <button class="pane-tab" data-left-tab="audio" onclick="switchLeftTab('audio')">Audio &amp; Copy</button>
+            </div>
+
+            <!-- Left Tab 1: Brief & Style -->
+            <div class="pane-body" id="left-tab-brief">
+              <div>
+                <div class="field-label">
+                  <span>Source Mode</span>
+                </div>
+                <div class="segmented" style="width:100%;">
+                  <button class="active" style="flex:1;" onclick="selectSeg(this)">Original Idea / Story</button>
+                  <button style="flex:1;" onclick="switchPlanView('discovery')">From India News</button>
+                </div>
+              </div>
+
+              <div>
+                <div class="field-label">
+                  <span>Story / Video Concept</span>
+                  <span id="style-badge-text" class="field-hint">Photorealistic Cinema</span>
+                </div>
+                <textarea id="director-topic" class="textarea" rows="3">A cinematic 30-second story showing how offline UPI Lite works on a rainy Bengaluru evening when mobile signal drops at the metro gate.</textarea>
+              </div>
+
+              <div>
+                <div class="field-label">
+                  <span>Custom Art Direction Override</span>
+                  <span class="field-hint">Editable anytime</span>
+                </div>
+                <textarea id="style-directive-input" class="textarea" rows="2">85mm anamorphic live-action cinema, wet monsoon street reflections, volumetric tungsten rim lighting, shallow depth of field, 9:16 vertical.</textarea>
+              </div>
+
+              <div>
+                <div class="field-label">
+                  <span>Active Cast for This Video</span>
+                  <button class="btn btn-ghost btn-xs" onclick="switchPlanView('characters')">+ New</button>
+                </div>
+                <div id="left-cast-selector" style="display:flex; flex-direction:column; gap:6px;"></div>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <div class="field-label"><span>Script Model</span></div>
+                  <select id="director-text-model" class="select">
+                    <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free)</option>
+                    <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Free)</option>
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free)</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="field-label"><span>Scene Count</span></div>
+                  <select class="select">
+                    <option>Auto (5–7 scenes)</option>
+                    <option>Quick Reel (3–4 scenes)</option>
+                    <option>Story Arc (8–10 scenes)</option>
+                  </select>
+                </div>
+              </div>
+
+              <button class="btn btn-primary btn-full" onclick="showToast('1 Free API call: generating multi-scene storyboard + Character DNA prompts...')">
+                Generate Storyboard (1 Free Call)
+              </button>
+            </div>
+
+            <!-- Left Tab 2: Voiceover -->
+            <div class="pane-body" id="left-tab-script" style="display:none;">
+              <div>
+                <div class="field-label">
+                  <span>Narration / Dialogue Script</span>
+                  <span class="field-hint tabular">84 words · ~32s</span>
+                </div>
+                <textarea id="voiceover-textarea" class="textarea" rows="10">क्या आपने कभी सोचा है कि जब मेट्रो गेट पर नेटवर्क गायब हो जाए तो पेमेंट कैसे होगा? अब बिना इंटरनेट के भी ₹5,000 तक का UPI Lite पेमेंट एक सेकंड में पूरा होता है। ये अपडेट अपने परिवार के साथ अभी शेयर करें।</textarea>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <div class="field-label"><span>Voice Engine</span></div>
+                  <select class="select">
+                    <option>Hindi Kokoro-82M (₹0)</option>
+                    <option>Kannada Indic TTS (₹0)</option>
+                    <option>Gemini Flash-Lite TTS (Free)</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="field-label"><span>Speed</span></div>
+                  <input type="number" step="0.05" min="0.85" max="1.30" value="1.08" class="input tabular" />
+                </div>
+              </div>
+              <p style="margin:0; font-size:11.5px; color:var(--text-muted);">
+                Tip: For Cartoon dialogues, Gemini 3.8 Flash TTS (Free Tier) even supports dual-speaker character banter &amp; vocal bursts like <span class="tabular">&lt;laugh&gt;</span>.
+              </p>
+            </div>
+
+            <!-- Left Tab 3: Audio & Social Copy -->
+            <div class="pane-body" id="left-tab-audio" style="display:none;">
+              <div>
+                <div class="field-label"><span>Audio &amp; Beat-Sync Mode</span></div>
+                <select class="select" onchange="showToast('Audio track updated for render pipeline')">
+                  <option>Built-in Dramatic Thriller Beat (₹0)</option>
+                  <option>Playful Cartoon / Lo-Fi Synth Bed (₹0)</option>
+                  <option>IG Native Audio Sync (Voice + SFX BPM)</option>
+                  <option>Upload Custom MP3/WAV to R2</option>
+                </select>
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <div class="field-label"><span>Target Beat BPM</span></div>
+                  <input type="number" class="input tabular" value="128" min="70" max="175" />
+                </div>
+                <div>
+                  <div class="field-label"><span>IG Audio Ref</span></div>
+                  <input type="text" class="input" value="Trending Beat 128" />
+                </div>
+              </div>
+              <div class="divider"></div>
+              <div>
+                <div class="field-label"><span>IG Hook &amp; Seamless Loop</span></div>
+                <div class="prompt-box">Scene 1 opens with immediate visual tension; Scene 5 loops cleanly back into opening word for 140%+ replay watch-time.</div>
+              </div>
+              <div>
+                <div class="field-label"><span>Caption &amp; Hashtags</span></div>
+                <textarea class="textarea" rows="3">Watch until the end and share with someone who needs this today! #ReelsIndia #AIStorytelling</textarea>
+              </div>
+            </div>
+          </aside>
+
+          <!-- CENTER PANE: Live 9:16 Monitor + Flexible NLE Timeline -->
+          <section class="pane pane-center">
+            <div class="stage-area">
+              <div class="stage-controls-top">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <strong style="color:var(--text-primary); font-family:var(--font-display);">9:16 Stage Preview</strong>
+                  <span>·</span>
+                  <span id="stage-scene-label" class="tabular">scene_1 / 5</span>
+                  <span>·</span>
+                  <span id="stage-cast-label" style="color:var(--accent);">Cast: Aarav (Realistic)</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <button id="safezone-toggle" class="btn btn-secondary btn-sm" onclick="toggleSafeZone()">IG/YT Safe Zones</button>
+                </div>
+              </div>
+
+              <!-- 9:16 Vertical Monitor Frame -->
+              <div id="reel-monitor" class="reel-monitor" data-style="cinema">
+                <div class="monitor-bg"></div>
+                <div id="monitor-graphic" class="monitor-visual-graphic"></div>
+                <div class="monitor-scrim"></div>
+
+                <div class="monitor-hud-top">
+                  <span id="hud-scene-meta">DOLLY_IN · BOOM</span>
+                  <span id="hud-duration" class="tabular">3.4s</span>
+                </div>
+
+                <div class="monitor-content">
+                  <h2 id="mon-headline" class="monitor-headline">Monsoon Gate Freeze</h2>
+                  <p id="mon-subtext" class="monitor-subtext">When network bars hit zero during peak rush hour</p>
+                  <div class="monitor-caption-box">
+                    बिना नेटवर्क <span id="mon-highlight" class="kw">₹5,000</span> पेमेंट
+                  </div>
+                </div>
+
+                <div id="monitor-safezone" class="monitor-safezone">
+                  <div class="safe-top">TOP UI MARGIN</div>
+                  <div class="safe-right">IG / YT ICONS</div>
+                  <div class="safe-bottom">CAPTION &amp; AUDIO BAR ZONE</div>
+                </div>
+              </div>
+
+              <div class="monitor-footer">
+                <span id="monitor-visual-type" class="tabular">layout: flow_video · 1080×1920</span>
+                <span id="monitor-total-dur" class="tabular">Total Runtime: 18.8s</span>
+              </div>
+            </div>
+
+            <!-- Flexible Horizontal NLE Scene Timeline -->
+            <div class="timeline-dock">
+              <div class="timeline-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <strong style="color:var(--text-primary); font-family:var(--font-display);">Flexible Scene Timeline</strong>
+                  <span class="tabular" id="timeline-count-label">5 scenes</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <button class="btn btn-secondary btn-xs" onclick="addCustomScene()">+ Add Scene</button>
+                  <button class="btn btn-ghost btn-xs" onclick="duplicateSelectedScene()">Duplicate</button>
+                  <button class="btn btn-ghost btn-xs" onclick="moveSelectedScene(-1)">Move Left</button>
+                  <button class="btn btn-ghost btn-xs" onclick="moveSelectedScene(1)">Move Right</button>
+                  <button class="btn btn-danger-ghost btn-xs" onclick="deleteSelectedScene()">Delete</button>
+                </div>
+              </div>
+
+              <div id="timeline-track" class="timeline-track"></div>
+
+              <div class="audio-track-bar">
+                <span>Audio Bed: Adaptive Style Track + Foley SFX (-14dB Voice Ducking)</span>
+                <span class="tabular">128 BPM · Beat Grid Active</span>
+              </div>
+            </div>
+
+            <!-- Render Bar -->
+            <div class="render-bar">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <strong style="font-size:12.5px;" id="render-stage-text">Render Status: Ready to Dispatch</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);" id="render-msg-text">Target: GitHub Actions + HF Space Free Tier · ₹0 Total Compute Cost</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="render-progress-fill" style="width: 0%;"></div>
+              </div>
+              <span class="tabular" id="render-pct-text" style="font-size:12.5px; font-weight:600;">0%</span>
+              <button id="render-action-btn" class="btn btn-secondary btn-sm" onclick="simulateRender()">Simulate Render</button>
+            </div>
+          </section>
+
+          <!-- RIGHT PANE: Flexible Scene Inspector & Zero-Cost Asset Staging -->
+          <aside class="pane pane-right">
+            <div class="pane-tabs">
+              <button class="pane-tab active">Scene &amp; Character Inspector</button>
+            </div>
+            <div class="pane-body">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <strong id="insp-id" style="font-family:var(--font-display); font-size:14px;">Scene 1</strong>
+                <span id="insp-style-tag" class="tabular" style="font-size:11px; color:var(--accent);">cinema</span>
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <div class="field-label"><span>Scene Layout Mode</span></div>
+                  <select id="insp-vtype" class="select" onchange="editCurrentScene('visualType', this.value)">
+                    <option value="flow_video">Realistic / AI Video Clip</option>
+                    <option value="character_shot">Character Dialogue / Talking</option>
+                    <option value="imagen_kenburns">Full-Bleed Scene Still</option>
+                    <option value="split_compare">Split-Screen Comparison</option>
+                    <option value="stat_chart">Animated Stat Chart</option>
+                    <option value="hook_card">Kinetic Title / Hook</option>
+                    <option value="news_cutout">Editorial News Cutout</option>
+                  </select>
+                </div>
+                <div>
+                  <div class="field-label"><span>Cast Character</span></div>
+                  <select id="insp-character" class="select" onchange="editCurrentScene('character', this.value)">
+                    <option value="None">No Character (B-Roll)</option>
+                    <option value="Aarav (Realistic Human)">Aarav (Realistic Human)</option>
+                    <option value="Chintu (3D Cartoon)">Chintu (3D Cartoon)</option>
+                    <option value="Meera (2D Anime)">Meera (2D Anime)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div class="field-label"><span>Headline / Dialogue Overlay</span></div>
+                <input id="insp-headline" type="text" class="input" oninput="editCurrentScene('headline', this.value)" />
+              </div>
+
+              <div class="form-row-2">
+                <div>
+                  <div class="field-label"><span>Duration (sec)</span></div>
+                  <input id="insp-duration" type="number" step="0.2" min="1.5" max="12" class="input tabular" oninput="editCurrentScene('duration', Number(this.value))" />
+                </div>
+                <div>
+                  <div class="field-label"><span>Camera &amp; Motion</span></div>
+                  <select id="insp-camera" class="select" onchange="editCurrentScene('cameraMove', this.value)">
+                    <option value="dolly_in">dolly_in (Slow Push)</option>
+                    <option value="dolly_out">dolly_out (Reveal)</option>
+                    <option value="pan_left">pan_left</option>
+                    <option value="pan_right">pan_right</option>
+                    <option value="whip_zoom">whip_zoom (Impact)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+
+              <!-- Media Asset Box (Adapts to Free Mode vs Paid Mode!) -->
+              <div class="asset-preview-box">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong style="font-size:12.5px;">Scene Prompt (Character DNA Auto-Injected)</strong>
+                  <span id="insp-asset-status" style="font-size:11px; color:var(--success); font-weight:600;">Ready</span>
+                </div>
+
+                <textarea id="insp-prompt" class="textarea" rows="4" oninput="editCurrentScene('prompt', this.value)"></textarea>
+
+                <div id="media-buttons-free" style="display:flex; flex-direction:column; gap:8px;">
+                  <div class="form-row-2">
+                    <button class="btn btn-primary btn-sm" onclick="showToast('Generating free 9:16 image on your Hugging Face Space (FLUX.1 / Cartoon SDXL — ₹0)...')">Free HF Image (₹0)</button>
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Prompt copied — paste into Google Flow / Whisk for free video/still!')">Copy for Flow/Whisk</button>
+                  </div>
+                  <div class="form-row-2">
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Direct upload to Cloudflare R2 (PNG/JPG/WEBP)')">Upload Image</button>
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Direct upload to Cloudflare R2 (MP4 realistic/cartoon clip)')">Upload Video MP4</button>
+                  </div>
+                </div>
+
+                <div id="media-buttons-paid" style="display:none; flex-direction:column; gap:8px;">
+                  <div class="form-row-2">
+                    <button class="btn btn-primary btn-sm" onclick="showToast('Calling Paid Gemini Image API (gemini-3.1-flash-lite-image)...')">Generate via Paid API</button>
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Prompt copied for Google Flow')">Copy Flow Prompt</button>
+                  </div>
+                  <div class="form-row-2">
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Upload Image to R2')">Upload Image</button>
+                    <button class="btn btn-secondary btn-sm" onclick="showToast('Upload Video MP4 to R2')">Upload Video MP4</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 2: CHARACTER CAST STUDIO & FLEXIBLE STYLE GALLERY
+    ============================================================ -->
+    <section id="view-characters" class="view-section">
+      <div class="intro-strip">
+        <div>
+          <h1>Character Cast Builder &amp; Unlimited Style Templates</h1>
+          <p>
+            Create reusable <strong>Realistic Human Presenters</strong>, <strong>3D Cartoon Characters</strong>, or <strong>2D Indian Comic / Anime Casts</strong> stored in Cloudflare R2 (<span class="tabular">config/characters.json</span>). Every time you tag a character on a scene, their appearance, outfit, face geometry, and optional reference portrait lock automatically into the prompt so they look identical from Scene 1 to Scene 8.
+          </p>
+        </div>
+      </div>
+
+      <div class="app-frame">
+        <div class="studio-topbar">
+          <div class="studio-wordmark">Reel Factory</div>
+          <div class="studio-nav-links">
+            <button class="studio-nav-link" onclick="switchPlanView('discovery')">Discover</button>
+            <button class="studio-nav-link" onclick="switchPlanView('director')">Director</button>
+            <button class="studio-nav-link active">Characters</button>
+            <button class="studio-nav-link" onclick="switchPlanView('admin')">Settings</button>
+          </div>
+          <div class="studio-actions">
+            <button class="btn btn-primary btn-sm" onclick="switchPlanView('director')">Back to Director</button>
+          </div>
+        </div>
+
+        <div class="lab-grid">
+          <!-- Saved Character Cast Bible -->
+          <div class="panel-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <h2>Your Saved Character Bible (Synced to R2)</h2>
+              <span class="tabular" id="cast-count-text" style="font-size:12px; color:var(--text-muted);">3 characters</span>
+            </div>
+            <div id="cast-bible-grid" class="cast-grid"></div>
+          </div>
+
+          <!-- Create New Character Form -->
+          <div class="panel-box">
+            <h2>Create New Character (Realistic or Cartoon)</h2>
+
+            <div class="form-row-2">
+              <div>
+                <div class="field-label"><span>Character Name</span></div>
+                <input id="new-char-name" type="text" class="input" placeholder="e.g. Raju, Dr. Priya, Robo-K" />
+              </div>
+              <div>
+                <div class="field-label"><span>Visual Style</span></div>
+                <select id="new-char-style" class="select">
+                  <option value="3D Cartoon">3D Cartoon (Pixar / Blender)</option>
+                  <option value="2D Cartoon / Anime">2D Cartoon / Indian Comic</option>
+                  <option value="Realistic Human">Realistic Human / Presenter</option>
+                  <option value="Photorealistic Cinema">Cinematic Actor</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div class="field-label"><span>Character DNA (Face, Age, Hair, Outfit Lock)</span></div>
+              <textarea id="new-char-dna" class="textarea" rows="3" placeholder="e.g. Cheerful 9-year-old Indian cartoon boy, messy curly black hair, oversized saffron hoodie, big expressive eyes, blue sneakers, Pixar 3D lighting"></textarea>
+            </div>
+
+            <div class="form-row-2">
+              <div>
+                <div class="field-label"><span>Voice Persona</span></div>
+                <select id="new-char-voice" class="select">
+                  <option>Hindi Energetic (hm_omega)</option>
+                  <option>Hindi Warm Female (hf_beta)</option>
+                  <option>Kannada Narrator (Indic TTS)</option>
+                  <option>Gemini Free TTS Custom Voice</option>
+                </select>
+              </div>
+              <div>
+                <div class="field-label"><span>Reference Face/Sheet (Optional)</span></div>
+                <button class="btn btn-secondary btn-full btn-sm" onclick="showToast('Uploads character turnaround sheet to R2 for IP-Adapter / Flow reference')">Upload Ref PNG</button>
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-full" onclick="addNewCharacter()">Save Character to R2 Cast Bible</button>
+          </div>
+        </div>
+
+        <!-- 6 Flexible Visual Style Templates -->
+        <div style="padding: 0 24px 12px;">
+          <h2 style="font-family:var(--font-display); font-size:16px; margin:0 0 4px;">Built-In Flexible Video Modes (Mix &amp; Match Any Scene)</h2>
+          <p style="margin:0; font-size:12.5px; color:var(--text-secondary);">Each mode rewrites Gemini's director system prompt, camera motion grammar, caption typography, and FFmpeg color pipeline automatically.</p>
+        </div>
+        <div class="style-gallery">
+          <div class="style-card">
+            <div>
+              <h3>1. Photorealistic Cinema</h3>
+              <p style="margin-top:6px;">Live-action 35mm/85mm movie trailers, dramatic lighting, moody weather, organic film grain, and beat-synced whip transitions.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Thrillers, Stories, News</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('cinema')">Use Mode</button>
+            </div>
+          </div>
+
+          <div class="style-card">
+            <div>
+              <h3>2. Realistic Human &amp; Talking Presenter</h3>
+              <p style="margin-top:6px;">Photorealistic human anchors, educators, or fictional characters with natural skin texture, studio/street backgrounds, and optional HF LivePortrait lip-sync or Flow video clips.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Explainers, Vlogs, UGC</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('realistic_human')">Use Mode</button>
+            </div>
+          </div>
+
+          <div class="style-card">
+            <div>
+              <h3>3. 3D Cartoon Animation</h3>
+              <p style="margin-top:6px;">Expressive Pixar/Blender-grade 3D characters, bright cinema lighting, soft bounce physics, playful captions, and character consistency locks across every scene.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Kids, Moral Tales, Mascots</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('cartoon_3d')">Use Mode</button>
+            </div>
+          </div>
+
+          <div class="style-card">
+            <div>
+              <h3>4. 2D Cartoon, Indian Comic &amp; Anime</h3>
+              <p style="margin-top:6px;">Bold ink outlines, cel-shaded colors, dynamic anime speed lines, speech-bubble hooks, and crisp expressive character poses.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Comedy, Lore, Mythic Stories</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('cartoon_2d')">Use Mode</button>
+            </div>
+          </div>
+
+          <div class="style-card">
+            <div>
+              <h3>5. Documentary &amp; Data Breakdown</h3>
+              <p style="margin-top:6px;">Vox/Johnny Harris style animated stat bars, highlighted newspaper cutouts, map callouts, and clean editorial typography.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Finance, Policy, Geopolitics</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('documentary')">Use Mode</button>
+            </div>
+          </div>
+
+          <div class="style-card">
+            <div>
+              <h3>6. Custom Freeform Director</h3>
+              <p style="margin-top:6px;">No preset rules at all. Write any visual style (claymation, vintage 90s Bollywood, Lego stop-motion, watercolor) and assemble 3–12 scenes manually.</p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--text-muted);">
+              <span>Best for: Unlimited Experiments</span>
+              <button class="btn btn-secondary btn-xs" onclick="pickStyleFromGallery('custom')">Use Mode</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 3: MULTI-LAYER INDIA DISCOVERY DESK
+    ============================================================ -->
+    <section id="view-discovery" class="view-section">
+      <div class="intro-strip">
+        <div>
+          <h1>India News Discovery Desk (Optional Starting Point)</h1>
+          <p>
+            All 17 Indian states, 8 categories, EN/HI/KN feeds, time windows, and viral angles stay 100% intact—now as a spacious editorial workspace with a 1-click jump to start an original non-news video anytime.
+          </p>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="switchPlanView('director')">Skip News · Create Original Story</button>
+      </div>
+
+      <div class="app-frame">
+        <div class="studio-topbar">
+          <div class="studio-wordmark">Reel Factory</div>
+          <div class="studio-nav-links">
+            <button class="studio-nav-link active">Discover</button>
+            <button class="studio-nav-link" onclick="switchPlanView('director')">Director</button>
+            <button class="studio-nav-link" onclick="switchPlanView('characters')">Characters</button>
+            <button class="studio-nav-link" onclick="switchPlanView('admin')">Settings</button>
+          </div>
+          <div class="studio-actions">
+            <button class="btn btn-primary btn-sm" onclick="showToast('Fetching live India RSS feeds (0 Gemini tokens unless AI Rank checked)')">Apply Filters</button>
+          </div>
+        </div>
+
+        <div class="discovery-layout">
+          <div class="filter-strip">
+            <div>
+              <div class="field-label"><span>Indian State / Scope</span></div>
+              <select class="select">
+                <option>All India (National)</option>
+                <option>Karnataka / Bengaluru</option>
+                <option>Maharashtra / Mumbai</option>
+                <option>Delhi NCR</option>
+                <option>Tamil Nadu / Chennai</option>
+              </select>
+            </div>
+            <div>
+              <div class="field-label"><span>Language</span></div>
+              <select class="select">
+                <option>English</option>
+                <option>Hindi</option>
+                <option>Kannada</option>
+                <option>All 3</option>
+              </select>
+            </div>
+            <div>
+              <div class="field-label"><span>Timeframe</span></div>
+              <div class="segmented" style="width:100%;">
+                <button onclick="selectSeg(this)">6h</button>
+                <button class="active" onclick="selectSeg(this)">24h</button>
+                <button onclick="selectSeg(this)">7d</button>
+              </div>
+            </div>
+            <div>
+              <div class="field-label"><span>Viral Angle</span></div>
+              <select class="select">
+                <option>All Viral Angles</option>
+                <option>High DM-Share (Wallet/Warning)</option>
+                <option>Shocking Stat / Data Reveal</option>
+                <option>Hot Debate / Contrarian</option>
+                <option>60s Rapid Explainer</option>
+              </select>
+            </div>
+            <div>
+              <div class="field-label"><span>Keyword</span></div>
+              <input type="text" class="input" placeholder="Search UPI, metro, ISRO..." />
+            </div>
+            <label style="display:flex; align-items:center; gap:7px; height:36px; font-size:12px; color:var(--text-secondary); white-space:nowrap;">
+              <input type="checkbox" style="accent-color:var(--accent);" /> Free AI Rank
+            </label>
+          </div>
+
+          <div class="category-bar">
+            <span style="font-size:12px; color:var(--text-muted); margin-right:6px;">Categories:</span>
+            <button class="cat-btn active" onclick="this.classList.toggle('active')">Breaking &amp; Policy</button>
+            <button class="cat-btn active" onclick="this.classList.toggle('active')">Tech, AI &amp; Space</button>
+            <button class="cat-btn active" onclick="this.classList.toggle('active')">Finance &amp; Markets</button>
+            <button class="cat-btn" onclick="this.classList.toggle('active')">Cricket &amp; Sports</button>
+            <button class="cat-btn" onclick="this.classList.toggle('active')">Cinema &amp; Pop Culture</button>
+            <button class="cat-btn" onclick="this.classList.toggle('active')">Auto, EV &amp; Infra</button>
+            <button class="cat-btn" onclick="this.classList.toggle('active')">Jobs, Exams &amp; Youth</button>
+            <button class="cat-btn" onclick="this.classList.toggle('active')">Scam Alerts &amp; Mystery</button>
+          </div>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:46%;">Headline &amp; Hook Idea</th>
+                <th>Source &amp; State</th>
+                <th>Send to Director As...</th>
+                <th style="text-align:right;">Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>RBI raises UPI Lite offline limit to ₹5,000 across India</strong>
+                  <div style="font-size:12px; margin-top:3px;">Hook: Zero signal, zero PIN—your phone can now pay ₹5,000 offline in 1 second.</div>
+                </td>
+                <td>Economic Times · All India</td>
+                <td>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('RBI raises UPI Lite offline limit to ₹5,000 across India', 'cinema')">Cinema</button>
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('RBI raises UPI Lite offline limit to ₹5,000 across India', 'realistic_human')">Human Anchor</button>
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('RBI raises UPI Lite offline limit to ₹5,000 across India', 'cartoon_3d')">3D Cartoon</button>
+                  </div>
+                </td>
+                <td class="tabular" style="text-align:right; color:var(--accent); font-weight:600;">96</td>
+              </tr>
+              <tr>
+                <td>
+                  <strong>CERT-In issues urgent alert on 'Digital Arrest' AI voice-cloning scams</strong>
+                  <div style="font-size:12px; margin-top:3px;">Hook: Send this to your parents—scammers now clone family voices in 4 seconds.</div>
+                </td>
+                <td>Mint · All India</td>
+                <td>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('CERT-In issues urgent alert on Digital Arrest AI voice-cloning scams', 'cinema')">Cinema</button>
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('CERT-In issues urgent alert on Digital Arrest AI voice-cloning scams', 'realistic_human')">Human Anchor</button>
+                    <button class="btn btn-secondary btn-xs" onclick="pickStoryWithStyle('CERT-In issues urgent alert on Digital Arrest AI voice-cloning scams', 'cartoon_2d')">2D Comic</button>
+                  </div>
+                </td>
+                <td class="tabular" style="text-align:right; color:var(--accent); font-weight:600;">95</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 4: COMPLETE 100% FREE GOOGLE API KEY ARCHITECTURE (NEW!)
+    ============================================================ -->
+    <section id="view-freeapi" class="view-section">
+      <div class="intro-strip">
+        <div>
+          <h1>Complete 100% Free Google API Key Usage Plan (₹0 / Month)</h1>
+          <p>
+            Exact breakdown of every Google Gemini model that works on a <strong>Free Google AI Studio API Key (no credit card / no billing)</strong>, what requires a paid key, and how to run a 100% automated ₹0 end-to-end realistic + cartoon video factory using your existing stack (Vercel + Cloudflare R2 + GitHub Actions + Hugging Face Spaces).
+          </p>
+        </div>
+      </div>
+
+      <!-- Interactive Free Quota & Cost Calculator -->
+      <div class="calc-grid">
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <h2 style="font-family:var(--font-display); font-size:16px; margin:0;">Interactive Monthly Cost &amp; Free-Key Quota Simulator</h2>
+          <div class="slider-row">
+            <div class="slider-head"><span>Reels Produced Per Day</span><strong id="calc-reels-val">5 reels/day</strong></div>
+            <input id="calc-reels" type="range" min="1" max="20" value="5" oninput="recalcFreePlan()" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Average Scenes Per Reel</span><strong id="calc-scenes-val">6 scenes</strong></div>
+            <input id="calc-scenes" type="range" min="3" max="10" value="6" oninput="recalcFreePlan()" />
+          </div>
+          <div class="form-row-2">
+            <div>
+              <div class="field-label"><span>Visual Generation Engine</span></div>
+              <select id="calc-visual-engine" class="select" onchange="recalcFreePlan()">
+                <option value="free_hf">Free HF Space (FLUX.1 + Cartoon SDXL — ₹0)</option>
+                <option value="free_flow">Free Google Flow / Whisk Credits + Upload (₹0)</option>
+                <option value="paid_api">Paid Gemini Image API (~$0.039/image)</option>
+              </select>
+            </div>
+            <div>
+              <div class="field-label"><span>Voiceover Engine</span></div>
+              <select id="calc-voice-engine" class="select" onchange="recalcFreePlan()">
+                <option value="free_local">Kokoro-82M / Indic TTS on Worker (₹0)</option>
+                <option value="free_gemini_tts">Gemini 3.8 Flash-Lite TTS (Free Key — ₹0)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; justify-content:space-between; gap:14px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:18px;">
+          <div>
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:4px;">Projected Monthly Production Pipeline</div>
+            <div id="calc-summary-line" style="font-size:13.5px; color:var(--text-primary); font-weight:600;">
+              150 reels/month · 100% inside Free Google API Key + Free Cloud Worker limits
+            </div>
+            <p id="calc-note" style="margin:6px 0 0; font-size:12px; color:var(--text-secondary);">
+              Each reel uses only 1–2 free Gemini Flash calls (Story + Prompts). All images, cartoons, TTS, captions, and 60fps FFmpeg grading run for ₹0.
+            </p>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi-item">
+              <span>Free API Calls / Day</span>
+              <strong id="kpi-calls" style="color:var(--info);">10</strong>
+            </div>
+            <div class="kpi-item">
+              <span>Monthly Video Output</span>
+              <strong id="kpi-videos">150</strong>
+            </div>
+            <div class="kpi-item">
+              <span>Est. Monthly Cost</span>
+              <strong id="kpi-cost" style="color:var(--success);">$0.00</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Exact Free vs Paid Model Matrix -->
+      <h2 style="font-family:var(--font-display); font-size:16.5px; margin:0 0 12px;">Google API Key Tier Reality Check (What Is Truly Free vs Paid-Only)</h2>
+      <table class="data-table" style="margin-bottom:24px;">
+        <thead>
+          <tr>
+            <th style="width:22%;">Pipeline Stage</th>
+            <th style="width:24%;">Google Model ID</th>
+            <th style="width:16%;">Free API Key?</th>
+            <th style="width:38%;">How Reel Factory Uses It at ₹0 Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Script, Storyboard &amp; Character DNA</strong></td>
+            <td><span class="tabular">gemini-4-hydrogen</span><br><span class="tabular">gemini-3.1-flash-lite</span></td>
+            <td><strong style="color:var(--success);">YES — 100% Free</strong></td>
+            <td>Generates complete 3–12 scene JSON, dialogue, camera moves, SFX cues, and character-consistent image/video prompts in <strong>1 single API call per reel</strong>.</td>
+          </tr>
+          <tr>
+            <td><strong>News Ranking &amp; Fact Grounding</strong></td>
+            <td><span class="tabular">gemini-3.1-flash-lite</span> + <span class="tabular">googleSearch</span></td>
+            <td><strong style="color:var(--success);">YES — Free Daily Cap</strong></td>
+            <td>RSS fetching burns <strong>0 tokens</strong>. Enable AI Rank only when needed; automatic fallback disables search tool cleanly if daily search quota is reached.</td>
+          </tr>
+          <tr>
+            <td><strong>Voiceover &amp; Character Voices (TTS)</strong></td>
+            <td><span class="tabular">gemini-3.8-flash-lite-tts</span><br><span class="tabular">gemini-3.8-flash-tts</span></td>
+            <td><strong style="color:var(--success);">YES — Free Tier</strong><br><span style="font-size:11px;">+ Kokoro/Indic ₹0</span></td>
+            <td>Use Gemini Flash TTS (free tier) for expressive multi-character cartoon dialogues or keep unlimited local <strong>Kokoro-82M (Hindi)</strong> &amp; <strong>MMS-TTS (Kannada)</strong> on your cloud worker.</td>
+          </tr>
+          <tr>
+            <td><strong>Caption Word Timestamps</strong></td>
+            <td><span class="tabular">gemini-3.5-transcribe</span></td>
+            <td><strong style="color:var(--success);">YES — Free Tier</strong><br><span style="font-size:11px;">+ faster-whisper ₹0</span></td>
+            <td>Your cloud worker already runs local <span class="tabular">faster-whisper</span> for ₹0 unlimited millisecond-accurate Hindi/Kannada/English karaoke captions.</td>
+          </tr>
+          <tr>
+            <td><strong>Image Generation (Realistic &amp; Cartoon)</strong></td>
+            <td><span class="tabular">gemini-3.1-flash-lite-image</span><br><span class="tabular">gemini-nano-banana-2.1</span></td>
+            <td><strong style="color:var(--danger);">NO — Paid Key Only</strong></td>
+            <td><strong>₹0 Solution Built-In:</strong> Route <span class="tabular">/api/imagen</span> to your free <strong>Hugging Face Space</strong> running open-source <strong>FLUX.1-schnell</strong> (realistic humans/cinema) + <strong>SDXL Cartoon/Anime + IP-Adapter</strong> (character lock), OR 1-click Copy Prompt → free <strong>Google Flow / Whisk</strong> web credits → upload to R2.</td>
+          </tr>
+          <tr>
+            <td><strong>AI Video Clips (Realistic Motion / Veo)</strong></td>
+            <td><span class="tabular">gemini-omni-1.2-flash</span> (Veo)</td>
+            <td><strong style="color:var(--danger);">NO — Paid Key Only</strong></td>
+            <td><strong>₹0 Solution Built-In:</strong> 1-click Copy Video Prompt → generate free clips in <strong>Google Flow</strong> → drop MP4 into scene slot, OR run open-source <strong>LivePortrait / Ken Burns 3D Parallax</strong> on your free HF Space + GitHub Actions worker.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- 3 Zero-Cost Production Architectures -->
+      <h2 style="font-family:var(--font-display); font-size:16.5px; margin:0 0 12px;">3 Ready-to-Use Free Key Production Modes</h2>
+      <div class="spec-grid-3">
+        <div class="spec-card">
+          <h3>Mode A: Free Key + HF Space Auto-Gen (Hands-Free ₹0)</h3>
+          <p><strong>Best for daily scale &amp; cartoons.</strong> Free Google API Key writes the script, character DNA, and prompts. Your free Hugging Face Space (<span class="tabular">/hf-space/app.py</span>) auto-generates 9:16 realistic humans (FLUX.1-schnell) or 3D/2D cartoon characters (SDXL + IP-Adapter) and saves them straight to R2.</p>
+          <div style="font-size:12px; color:var(--success); font-weight:600;">100% Automated · $0.00 / month · No credit card</div>
+        </div>
+
+        <div class="spec-card">
+          <h3>Mode B: Free Key + Google Flow / Whisk Bridge (Highest Video Quality ₹0)</h3>
+          <p><strong>Best for hyper-realistic moving humans &amp; Veo clips.</strong> Free Google API Key crafts the storyboard &amp; character-locked prompts. Click "Copy All Prompts", paste into Google Flow / Whisk using free web credits, and drop the PNG/MP4 files into your scene timeline.</p>
+          <div style="font-size:12px; color:var(--success); font-weight:600;">Veo/Imagen Quality · $0.00 API billing · R2 cached</div>
+        </div>
+
+        <div class="spec-card">
+          <h3>Mode C: Free Key + Rate-Limit Shield</h3>
+          <p><strong>Zero wasted calls:</strong> Every workspace auto-persists in <span class="tabular">localStorage</span> + Cloudflare R2 (<span class="tabular">/api/jobs</span>). Free-Only Mode blocks paid-only models before dispatch, batches all scenes into 1 request, and retries gracefully with exponential backoff on 429 RPM spikes.</p>
+          <div style="font-size:12px; color:var(--info); font-weight:600;">Built directly into Admin &amp; Studio API routes</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 5: ADMIN CONTROL PLANE (UPGRADED WITH FREE MODE & IMAGE ROUTER)
+    ============================================================ -->
+    <section id="view-admin" class="view-section">
+      <div class="intro-strip">
+        <div>
+          <h1>Admin Control Plane — Free-Tier Routing, Styles &amp; Cinema Rack</h1>
+          <p>
+            Retains every existing R2-persisted setting (HyperFrames/Remotion, Hindi Kokoro / Kannada Indic, 3D LUTs, grain/contrast/shake sliders, 6 skills) and adds <strong>Free Google API Key Enforcement</strong> plus <strong>Zero-Cost Image Backend Routing</strong>.
+          </p>
+        </div>
+      </div>
+
+      <div class="app-frame">
+        <div class="studio-topbar">
+          <div class="studio-wordmark">Reel Factory</div>
+          <div class="studio-nav-links">
+            <button class="studio-nav-link" onclick="switchPlanView('discovery')">Discover</button>
+            <button class="studio-nav-link" onclick="switchPlanView('director')">Director</button>
+            <button class="studio-nav-link" onclick="switchPlanView('characters')">Characters</button>
+            <button class="studio-nav-link active">Settings</button>
+          </div>
+          <div class="studio-actions">
+            <button class="btn btn-primary btn-sm" onclick="showToast('Saved updated settings to Cloudflare R2 (config/admin-settings.json)')">Save to R2</button>
+          </div>
+        </div>
+
+        <div class="admin-grid">
+          <div class="panel-box">
+            <h2>API Cost Guard, Image Backend &amp; Core Engine</h2>
+
+            <div>
+              <div class="field-label"><span>Google API Key Mode</span></div>
+              <div class="choice-grid-2">
+                <button class="choice-tile active" onclick="selectChoice(this)">
+                  <strong>100% Free Key Guard</strong>
+                  <span>Allow only free-tier Gemini models</span>
+                </button>
+                <button class="choice-tile" onclick="selectChoice(this)">
+                  <strong>Paid Billing Enabled</strong>
+                  <span>Unlock Nano Banana / Pro / Veo API</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="field-label"><span>Image &amp; Cartoon Generation Provider</span></div>
+              <select class="select">
+                <option>Hugging Face Space Free Worker — FLUX.1 + Cartoon SDXL (₹0)</option>
+                <option>Manual Google Flow / Whisk Bridge Only (₹0)</option>
+                <option>Paid Gemini Image API (gemini-3.1-flash-lite-image)</option>
+              </select>
+            </div>
+
+            <div>
+              <div class="field-label"><span>Programmatic Render Engine</span></div>
+              <div class="choice-grid-2">
+                <button class="choice-tile active" onclick="selectChoice(this)">
+                  <strong>HyperFrames</strong>
+                  <span>Apache 2.0 · HTML/CSS timeline</span>
+                </button>
+                <button class="choice-tile" onclick="selectChoice(this)">
+                  <strong>Remotion</strong>
+                  <span>React/TSX composition engine</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="field-label"><span>Voice &amp; Language Profile</span></div>
+              <div class="choice-grid-2">
+                <button class="choice-tile active" onclick="selectChoice(this)">
+                  <strong>Hindi (Kokoro-82M)</strong>
+                  <span>hm_omega / hm_psi / hf_alpha / hf_beta</span>
+                </button>
+                <button class="choice-tile" onclick="selectChoice(this)">
+                  <strong>Kannada (Open Indic TTS)</strong>
+                  <span>Meta MMS-TTS / AI4Bharat Indic</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="field-label"><span>Cloud Execution Target</span></div>
+              <select class="select">
+                <option>Primary: GitHub Actions (4 vCPU / 16 GB Ubuntu)</option>
+                <option>Secondary: Hugging Face Spaces (16 GB Docker / ZeroGPU)</option>
+                <option>Parallel Fan-Out: GH Actions + HF Space Together</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="panel-box">
+            <h2>Default Visual Style &amp; Post-Production Grade</h2>
+
+            <div>
+              <div class="field-label"><span>Default Video Style Template</span></div>
+              <select class="select">
+                <option>Photorealistic Cinema</option>
+                <option>Realistic Human Presenter</option>
+                <option>3D Cartoon Animation (Pixar Look)</option>
+                <option>2D Cartoon / Indian Comic / Anime</option>
+                <option>Documentary &amp; Data Breakdown</option>
+                <option>Custom Freeform</option>
+              </select>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head"><span>Drama Contrast &amp; Chiaroscuro</span><strong id="adm-c">85%</strong></div>
+              <input type="range" min="0" max="100" value="85" oninput="document.getElementById('adm-c').textContent=this.value+'%'" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>35mm Organic Film Grain (Auto-off for 2D/3D Cartoons)</span><strong id="adm-g">35%</strong></div>
+              <input type="range" min="0" max="100" value="35" oninput="document.getElementById('adm-g').textContent=this.value+'%'" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Beat-Drop Camera Shake &amp; Impact</span><strong id="adm-s">70%</strong></div>
+              <input type="range" min="0" max="100" value="70" oninput="document.getElementById('adm-s').textContent=this.value+'%'" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Cinema Vignette Darkness</span><strong id="adm-v">65%</strong></div>
+              <input type="range" min="0" max="100" value="65" oninput="document.getElementById('adm-v').textContent=this.value+'%'" />
+            </div>
+
+            <div>
+              <div class="field-label"><span>Color Grade LUT Preset</span></div>
+              <div class="lut-grid">
+                <button class="lut-card active" onclick="selectLutCard(this)">
+                  <span class="lut-swatch" style="background:linear-gradient(135deg,#0e7490,#e5a00d);"></span>
+                  Teal &amp; Amber Thriller
+                </button>
+                <button class="lut-card" onclick="selectLutCard(this)">
+                  <span class="lut-swatch" style="background:linear-gradient(135deg,#18181b,#dc2626);"></span>
+                  Crimson Breaking Noir
+                </button>
+                <button class="lut-card" onclick="selectLutCard(this)">
+                  <span class="lut-swatch" style="background:linear-gradient(135deg,#2563eb,#fb923c);"></span>
+                  Vibrant Cartoon Pop (New)
+                </button>
+                <button class="lut-card" onclick="selectLutCard(this)">
+                  <span class="lut-swatch" style="background:linear-gradient(135deg,#0f172a,#38bdf8);"></span>
+                  Natural Human / Clean Tech
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 6: IMPLEMENTATION SPEC & FEATURE PARITY
+    ============================================================ -->
+    <section id="view-blueprint" class="view-section">
+      <div class="intro-strip">
+        <div>
+          <h1>Full Implementation Roadmap (Same Tech Stack, Zero Feature Loss)</h1>
+          <p>
+            Every existing route, worker script, and R2 storage convention stays backward-compatible while adding multi-style creation, character consistency, and 100% Free Google API Key routing.
+          </p>
+        </div>
+      </div>
+
+      <table class="data-table" style="margin-bottom:24px;">
+        <thead>
+          <tr>
+            <th style="width:22%;">Area</th>
+            <th style="width:28%;">Files Touched</th>
+            <th style="width:50%;">What Changes When You Approve Build</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Studio UI Revamp</strong></td>
+            <td><span class="tabular">src/app/page.tsx</span><br><span class="tabular">src/app/admin/page.tsx</span><br><span class="tabular">src/components/studio/*</span></td>
+            <td>Cinema darkroom theme, 3-pane Director Studio with live 9:16 monitor, flexible add/delete/reorder scene timeline, dedicated Discovery Desk, Character Cast tab, and upgraded Admin rack.</td>
+          </tr>
+          <tr>
+            <td><strong>Multi-Style &amp; Cartoon Engine</strong></td>
+            <td><span class="tabular">src/lib/timelineSchema.ts</span><br><span class="tabular">src/lib/skills.ts</span><br><span class="tabular">src/app/api/script/route.ts</span></td>
+            <td>Add optional <span class="tabular">stylePreset</span> (cinema, realistic_human, cartoon_3d, cartoon_2d, documentary, custom), <span class="tabular">customArtDirection</span>, and <span class="tabular">characters[]</span> to the manifest &amp; dynamic Director System Prompt so videos are never forced into a single news template.</td>
+          </tr>
+          <tr>
+            <td><strong>Character Cast Persistence</strong></td>
+            <td><span class="tabular">src/app/api/characters/route.ts</span><br><span class="tabular">config/characters.json</span> (R2)</td>
+            <td>Save reusable realistic humans &amp; cartoon characters (DNA + optional R2 reference portrait) and auto-inject their descriptions into scene prompts &amp; Flow copy packs.</td>
+          </tr>
+          <tr>
+            <td><strong>100% Free Google API Mode</strong></td>
+            <td><span class="tabular">src/lib/geminiModels.ts</span><br><span class="tabular">src/lib/adminSettings.ts</span><br><span class="tabular">src/app/api/imagen/route.ts</span><br><span class="tabular">hf-space/app.py</span></td>
+            <td>Tag free-tier eligible Google models (<span class="tabular">gemini-4-hydrogen</span>, <span class="tabular">gemini-3.1-flash-lite</span>, <span class="tabular">gemini-3.5-flash-lite</span>), add Free-Only Mode toggle, and add optional free HF Space image generation endpoint (FLUX.1-schnell + Cartoon SDXL) alongside the 1-click Flow/Whisk bridge.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+  </main>
+
+  <div id="proto-toast" class="proto-toast"></div>
+
+  <script>
+    // ============================================================
+    // STYLE PRESETS & DYNAMIC SAMPLE SCENES
+    // ============================================================
+    const STYLE_PRESETS = {
+      cinema: {
+        label: "Photorealistic Cinema",
+        directive: "85mm anamorphic live-action cinema, wet monsoon street reflections, volumetric tungsten rim lighting, shallow depth of field, 9:16 vertical.",
+        topic: "A cinematic 30-second story showing how offline UPI Lite works on a rainy Bengaluru evening when mobile signal drops at the metro gate.",
+        scenes: [
+          { id: "scene_1", duration: 3.4, visualType: "flow_video", character: "Aarav (Realistic Human)", headline: "Monsoon Gate Freeze", subtext: "Zero network bars during peak metro rush", highlight: "₹5,000", cameraMove: "dolly_in", assetStatus: "Flow MP4 Ready", prompt: "85mm anamorphic close-up of Aarav (28yo Indian man, olive jacket, beard) tapping a smartphone at a rainy Bengaluru metro gate, volumetric rim lighting, 9:16 vertical." },
+          { id: "scene_2", duration: 3.8, visualType: "imagen_kenburns", character: "Aarav (Realistic Human)", headline: "Instant Offline Tap", subtext: "No PIN, no signal—1 second confirmation", highlight: "1 SECOND", cameraMove: "whip_zoom", assetStatus: "HF Free FLUX Ready", prompt: "Shallow DOF macro cinema shot of Aarav's hand holding smartphone glowing emerald payment approved, rain bokeh behind, 35mm film grain, 9:16." },
+          { id: "scene_3", duration: 4.0, visualType: "stat_chart", character: "None", headline: "10X Offline Cap Jump", subtext: "From ₹500 old cap to ₹5,000 RBI UPI Lite", highlight: "10X JUMP", cameraMove: "dolly_in", assetStatus: "Auto-Rendered", prompt: "Cinematic animated comparison bar chart: ₹500 vs ₹5,000." },
+          { id: "scene_4", duration: 3.6, visualType: "imagen_kenburns", character: "None", headline: "Highways & Villages", subtext: "Works anywhere across India without 5G", highlight: "NO 5G", cameraMove: "pan_right", assetStatus: "Pending Asset", prompt: "Low-angle twilight shot of an Indian expressway toll booth, glowing car taillights on wet asphalt, teal and amber thriller lighting, 9:16." },
+          { id: "scene_5", duration: 4.0, visualType: "hook_card", character: "Aarav (Realistic Human)", headline: "Send to Family Group", subtext: "Before they get stuck without signal tomorrow", highlight: "SHARE NOW", cameraMove: "dolly_out", assetStatus: "Auto-Rendered", prompt: "Loop ending card returning seamlessly into Scene 1 opening word." }
+        ]
+      },
+      realistic_human: {
+        label: "Realistic Human Presenter",
+        directive: "Photorealistic natural human skin texture, 50mm studio portrait lens, soft key light, authentic eye contact, DSLR 4K documentary realism, 9:16 vertical.",
+        topic: "A realistic human tech host explaining 3 hidden smartphone privacy settings every Indian user should turn off tonight.",
+        scenes: [
+          { id: "scene_1", duration: 3.5, visualType: "character_shot", character: "Aarav (Realistic Human)", headline: "Turn This Setting Off!", subtext: "Your phone shares location even on airplane mode", highlight: "STOP TRACKING", cameraMove: "dolly_in", assetStatus: "LivePortrait / Flow Ready", prompt: "Photorealistic DSLR medium close-up of Aarav (28yo Indian man, olive jacket, natural skin pores) speaking directly to camera in a warm studio desk setup, 9:16 vertical." },
+          { id: "scene_2", duration: 4.2, visualType: "split_compare", character: "Aarav (Realistic Human)", headline: "Default vs Safe Mode", subtext: "Background Wi-Fi & Bluetooth scanning exposed", highlight: "2 CLICKS", cameraMove: "pan_left", assetStatus: "HF Free FLUX Ready", prompt: "Split frame: top realistic presenter Aarav pointing down, bottom clean smartphone privacy toggle screen." },
+          { id: "scene_3", duration: 4.0, visualType: "character_shot", character: "Aarav (Realistic Human)", headline: "Battery Lasts 30% Longer", subtext: "Fewer background pings, better daily privacy", highlight: "+30% BATTERY", cameraMove: "dolly_in", assetStatus: "Pending Asset", prompt: "Realistic human host Aarav smiling slightly while holding smartphone in warm modern Bengaluru apartment lighting, 50mm f/1.8 lens, 9:16." },
+          { id: "scene_4", duration: 3.5, visualType: "hook_card", character: "Aarav (Realistic Human)", headline: "Save & Send to Parents", subtext: "Takes 15 seconds to secure their phone", highlight: "SAVE THIS", cameraMove: "dolly_out", assetStatus: "Auto-Rendered", prompt: "Clean presenter outro CTA with seamless audio loop." }
+        ]
+      },
+      cartoon_3d: {
+        label: "3D Cartoon Animation",
+        directive: "Pixar & Blender stylized 3D animated film aesthetic, soft subsurface skin shading, vibrant expressive eyes, rich colorful Indian neighborhood set, 9:16 vertical.",
+        topic: "Chintu, a curious 10-year-old 3D cartoon boy, outsmarts a sneaky digital scammer trying to trick his grandfather on a phone call.",
+        scenes: [
+          { id: "scene_1", duration: 3.6, visualType: "character_shot", character: "Chintu (3D Cartoon)", headline: "Wait Dada, Don't Tap!", subtext: "Chintu spots a fake lottery call just in time", highlight: "FAKE CALL!", cameraMove: "whip_zoom", assetStatus: "HF Free Cartoon Ready", prompt: "3D Pixar-style animated shot of Chintu (10yo Indian cartoon boy, yellow hoodie, round glasses, curly hair) leaping dramatically toward a ringing smartphone in a warm sunlit living room, expressive wide eyes, 9:16." },
+          { id: "scene_2", duration: 4.0, visualType: "imagen_kenburns", character: "Chintu (3D Cartoon)", headline: "Never Share That 6-Digit OTP", subtext: "Chintu explains OTP like your house key", highlight: "SECRET KEY", cameraMove: "dolly_in", assetStatus: "HF Free Cartoon Ready", prompt: "3D stylized cartoon illustration of Chintu holding a giant glowing golden padlock key while a comical shadowy cartoon villain peeks from a phone screen, vibrant Pixar lighting, 9:16." },
+          { id: "scene_3", duration: 3.8, visualType: "character_shot", character: "Chintu (3D Cartoon)", headline: "Rule #1: Hang Up & Verify", subtext: "Real banks never threaten you on video call", highlight: "HANG UP", cameraMove: "pan_right", assetStatus: "Pending Asset", prompt: "3D animated Chintu giving a confident thumbs up next to his smiling cartoon grandfather over evening chai, warm golden hour glow, 9:16." },
+          { id: "scene_4", duration: 3.4, visualType: "hook_card", character: "Chintu (3D Cartoon)", headline: "Share With Dada & Dadi!", subtext: "Follow Chintu for Episode 2 tomorrow", highlight: "EPISODE 2", cameraMove: "dolly_out", assetStatus: "Auto-Rendered", prompt: "Cheerful 3D cartoon outro banner with Chintu waving." }
+        ]
+      },
+      cartoon_2d: {
+        label: "2D Cartoon / Indian Comic",
+        directive: "Crisp 2D hand-drawn cel-shaded animation, bold clean ink linework, vibrant comic palette, anime dynamic action lines, expressive character poses, 9:16 vertical.",
+        topic: "Meera, a witty 2D anime commuter, battles peak Bengaluru Silk Board traffic using hilarious sci-fi gadgets.",
+        scenes: [
+          { id: "scene_1", duration: 3.2, visualType: "character_shot", character: "Meera (2D Anime)", headline: "Silk Board Boss Level!", subtext: "ETA: 47 minutes for 1.8 kilometers", highlight: "47 MINS", cameraMove: "whip_zoom", assetStatus: "HF Free Anime Ready", prompt: "2D cel-shaded anime frame of Meera (young Indian woman, teal denim jacket, ponytail, expressive manga eyes) staring dramatically at a glowing red traffic map with comic speed lines behind her, 9:16." },
+          { id: "scene_2", duration: 3.8, visualType: "imagen_kenburns", character: "Meera (2D Anime)", headline: "Auto-Rickshaw Warp Drive", subtext: "The legendary shortcut through tiny gullies", highlight: "SHORTCUT!", cameraMove: "pan_left", assetStatus: "Pending Asset", prompt: "2D dynamic Indian comic-anime action scene of a yellow-and-green auto-rickshaw drifting with neon motion trails while Meera holds onto her backpack laughing, bold outlines, 9:16." },
+          { id: "scene_3", duration: 3.6, visualType: "hook_card", character: "Meera (2D Anime)", headline: "Tag Your Commute Buddy", subtext: "Who is always stuck at Silk Board?", highlight: "TAG THEM", cameraMove: "dolly_in", assetStatus: "Auto-Rendered", prompt: "2D comic panel speech bubble outro." }
+        ]
+      },
+      documentary: {
+        label: "Documentary & Data",
+        directive: "Editorial photojournalism, crisp archival paper textures, high-contrast Vox-style motion charts, clean neutral color grade, 9:16 vertical.",
+        topic: "How India's semiconductor ecosystem went from zero fabs to ₹1.5 lakh crore in 36 months.",
+        scenes: [
+          { id: "scene_1", duration: 3.6, visualType: "news_cutout", character: "None", headline: "India's Chip Revolution", subtext: "Inside the ₹1.5 Lakh Crore semiconductor bet", highlight: "₹1.5L CR", cameraMove: "dolly_in", assetStatus: "Auto-Rendered", prompt: "Editorial newspaper headline cutout stack with amber highlighter sweep." },
+          { id: "scene_2", duration: 4.2, visualType: "stat_chart", character: "None", headline: "3 Mega Fabs Underway", subtext: "Gujarat, Assam & Tamil Nadu supply chain map", highlight: "2026–2028", cameraMove: "pan_right", assetStatus: "Auto-Rendered", prompt: "Animated minimalist documentary bar chart and regional growth numbers." },
+          { id: "scene_3", duration: 3.8, visualType: "imagen_kenburns", character: "None", headline: "Cleanroom Precision", subtext: "Engineers training for 28nm & beyond", highlight: "MADE IN INDIA", cameraMove: "dolly_in", assetStatus: "HF Free FLUX Ready", prompt: "Documentary editorial photograph inside a sterile semiconductor cleanroom, golden tungsten wafer reflections, Leica 35mm look, 9:16." }
+        ]
+      },
+      custom: {
+        label: "Custom Freeform Mode",
+        directive: "Handcrafted stop-motion claymation diorama, miniature Indian tea stall at sunrise, tactile fingerprint clay textures, warm practical lamp glow, 9:16 vertical.",
+        topic: "A miniature claymation morning at a cozy Mumbai cutting-chai stall before the city wakes up.",
+        scenes: [
+          { id: "scene_1", duration: 4.0, visualType: "imagen_kenburns", character: "None", headline: "5:30 AM Cutting Chai", subtext: "Handcrafted claymation miniature world", highlight: "CLAYMATION", cameraMove: "dolly_in", assetStatus: "Pending Asset", prompt: "Stop-motion claymation diorama of a cozy Mumbai tea stall at 5:30 AM, rising cotton steam from a tiny brass kettle, warm practical lighting, 9:16 vertical." },
+          { id: "scene_2", duration: 4.2, visualType: "imagen_kenburns", character: "None", headline: "First Pour of the Day", subtext: "Zero fixed news template—pure visual craft", highlight: "FREEFORM", cameraMove: "pan_right", assetStatus: "Pending Asset", prompt: "Close-up claymation shot of tiny sculpted clay hands pouring steaming ginger tea into miniature glass cups, shallow tilt-shift focus, 9:16." }
+        ]
+      }
+    };
+
+    const CHARACTERS = [
+      {
+        name: "Aarav (Realistic Human)",
+        initials: "AR",
+        color: "#0e7490",
+        style: "Realistic Human",
+        voice: "Hindi Energetic (hm_omega)",
+        dna: "28-year-old Indian man, natural warm skin texture, neatly trimmed short beard, olive utility jacket over black tee, warm confident eyes, DSLR 50mm portrait realism."
+      },
+      {
+        name: "Chintu (3D Cartoon)",
+        initials: "CH",
+        color: "#d97706",
+        style: "3D Cartoon",
+        voice: "Gemini Free TTS (Playful Kid)",
+        dna: "10-year-old Indian cartoon boy, messy curly black hair, round dark-rimmed glasses, bright saffron hoodie, big expressive Pixar-style eyes, blue sneakers."
+      },
+      {
+        name: "Meera (2D Anime)",
+        initials: "ME",
+        color: "#be123c",
+        style: "2D Cartoon / Anime",
+        voice: "Hindi Warm Female (hf_beta)",
+        dna: "Young Indian woman in crisp 2D cel-shaded anime style, high ponytail, teal denim jacket, expressive manga eyes, yellow backpack, clean bold ink linework."
+      }
+    ];
+
+    let activeStyleKey = "cinema";
+    let scenes = JSON.parse(JSON.stringify(STYLE_PRESETS.cinema.scenes));
+    let selectedSceneIndex = 0;
+
+    function switchPlanView(viewId) {
+      document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+      document.getElementById('view-' + viewId).classList.add('active');
+      document.querySelectorAll('.plan-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchLeftTab(tabId) {
+      ['brief', 'script', 'audio'].forEach(t => {
+        document.getElementById('left-tab-' + t).style.display = (t === tabId) ? 'flex' : 'none';
+      });
+      document.querySelectorAll('[data-left-tab]').forEach(b => b.classList.toggle('active', b.dataset.leftTab === tabId));
+    }
+
+    function switchVisualStyle(styleKey, btnEl) {
+      activeStyleKey = styleKey;
+      const preset = STYLE_PRESETS[styleKey];
+      document.querySelectorAll('.style-btn').forEach(b => b.classList.toggle('active', b.dataset.style === styleKey));
+      document.getElementById('style-badge-text').textContent = preset.label;
+      document.getElementById('director-topic').value = preset.topic;
+      document.getElementById('style-directive-input').value = preset.directive;
+      document.getElementById('reel-monitor').setAttribute('data-style', styleKey);
+
+      scenes = JSON.parse(JSON.stringify(preset.scenes));
+      selectedSceneIndex = 0;
+      selectScene(0);
+      showToast(`Switched studio template to ${preset.label}`);
+    }
+
+    function pickStyleFromGallery(styleKey) {
+      switchPlanView('director');
+      switchVisualStyle(styleKey);
+    }
+
+    function pickStoryWithStyle(title, styleKey) {
+      switchPlanView('director');
+      switchVisualStyle(styleKey);
+      document.getElementById('director-topic').value = title;
+      showToast(`Loaded news story into ${STYLE_PRESETS[styleKey].label} mode`);
+    }
+
+    function toggleFreeMode(isFree) {
+      const modelSelect = document.getElementById('director-text-model');
+      if (isFree) {
+        modelSelect.innerHTML = `
+          <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free)</option>
+          <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Free)</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free)</option>
+        `;
+        document.getElementById('toolbar-model-info').innerHTML = `Script: <strong style="color:var(--text-primary)">gemini-4-hydrogen (Free)</strong>`;
+        document.getElementById('toolbar-media-info').innerHTML = `Visuals: <strong style="color:var(--text-primary)">HF Free Worker + Flow Bridge (₹0)</strong>`;
+        document.getElementById('media-buttons-free').style.display = 'flex';
+        document.getElementById('media-buttons-paid').style.display = 'none';
+        showToast('100% Free Key Mode enabled — paid API calls blocked');
+      } else {
+        modelSelect.innerHTML = `
+          <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free)</option>
+          <option value="gemini-4-neon">gemini-4-neon (Paid Pro)</option>
+          <option value="gemini-4-carbon">gemini-4-carbon (Paid Deep)</option>
+        `;
+        document.getElementById('toolbar-model-info').innerHTML = `Script: <strong style="color:var(--accent)">Paid + Free Models Unlocked</strong>`;
+        document.getElementById('toolbar-media-info').innerHTML = `Visuals: <strong style="color:var(--accent)">Paid Gemini Image API Available</strong>`;
+        document.getElementById('media-buttons-free').style.display = 'none';
+        document.getElementById('media-buttons-paid').style.display = 'flex';
+        showToast('Billing mode unlocked — paid image & reasoning models visible');
+      }
+    }
+
+    function renderTimeline() {
+      const track = document.getElementById('timeline-track');
+      track.innerHTML = '';
+      let totalDur = 0;
+      scenes.forEach((sc, idx) => {
+        totalDur += Number(sc.duration) || 3;
+        const btn = document.createElement('button');
+        btn.className = 'scene-block' + (idx === selectedSceneIndex ? ' selected' : '');
+        btn.style.flex = String(sc.duration);
+        const isPending = sc.assetStatus.includes('Pending');
+        btn.innerHTML = `
+          <div class="scene-block-top">
+            <span>S${idx + 1}</span>
+            <span>${Number(sc.duration).toFixed(1)}s</span>
+          </div>
+          <div class="scene-block-title">${sc.headline}</div>
+          <div class="scene-block-meta ${isPending ? '' : 'asset-ready-text'}">${sc.visualType}</div>
+        `;
+        btn.onclick = () => selectScene(idx);
+        track.appendChild(btn);
+      });
+      document.getElementById('timeline-count-label').textContent = `${scenes.length} scenes`;
+      document.getElementById('monitor-total-dur').textContent = `Total Runtime: ${totalDur.toFixed(1)}s`;
+    }
+
+    function selectScene(idx) {
+      if (idx < 0 || idx >= scenes.length) idx = 0;
+      selectedSceneIndex = idx;
+      const sc = scenes[idx];
+
+      document.getElementById('stage-scene-label').textContent = `${sc.id} / ${scenes.length}`;
+      document.getElementById('stage-cast-label').textContent = sc.character && sc.character !== 'None' ? `Cast: ${sc.character}` : 'Cast: Scene B-Roll';
+      document.getElementById('hud-scene-meta').textContent = `${sc.cameraMove.toUpperCase()} · ${activeStyleKey.toUpperCase()}`;
+      document.getElementById('hud-duration').textContent = `${Number(sc.duration).toFixed(1)}s`;
+      document.getElementById('mon-headline').textContent = sc.headline;
+      document.getElementById('mon-subtext').textContent = sc.subtext || '';
+      document.getElementById('mon-highlight').textContent = sc.highlight || 'SCENE';
+      document.getElementById('monitor-visual-type').textContent = `layout: ${sc.visualType} · 1080×1920`;
+
+      // Stage central visual indicator matching style & scene type
+      const graphicEl = document.getElementById('monitor-graphic');
+      if (sc.visualType === 'character_shot') {
+        const charLabel = sc.character !== 'None' ? sc.character : 'Character Layer';
+        graphicEl.innerHTML = `
+          <div style="width:94px; height:94px; border-radius:50%; background:rgba(255,255,255,0.09); border:1px solid rgba(255,255,255,0.28); display:grid; place-items:center; margin-bottom:10px; font-family:var(--font-display); font-weight:800; font-size:24px; color:#fff;">
+            ${charLabel.slice(0,2).toUpperCase()}
+          </div>
+          <div style="font-size:11px; font-family:var(--font-mono); color:rgba(255,255,255,0.75);">${charLabel}</div>
+          <div style="font-size:10px; color:rgba(255,255,255,0.5); margin-top:2px;">Character DNA Locked</div>
+        `;
+      } else if (sc.visualType === 'stat_chart') {
+        graphicEl.innerHTML = `
+          <div style="width:100%; display:flex; flex-direction:column; gap:8px;">
+            <div style="text-align:left; font-size:10px; color:rgba(255,255,255,0.8);">Before <span class="tabular" style="float:right;">15%</span></div>
+            <div style="height:7px; background:rgba(255,255,255,0.15); border-radius:4px;"><div style="width:18%; height:100%; background:#94a3b8; border-radius:4px;"></div></div>
+            <div style="text-align:left; font-size:10px; color:rgba(255,255,255,0.9);">After <span class="tabular" style="float:right;">94%</span></div>
+            <div style="height:7px; background:rgba(255,255,255,0.15); border-radius:4px;"><div style="width:94%; height:100%; background:var(--accent); border-radius:4px;"></div></div>
+          </div>
+        `;
+      } else {
+        graphicEl.innerHTML = `
+          <div style="font-size:11px; font-family:var(--font-mono); color:rgba(255,255,255,0.55); border:1px dashed rgba(255,255,255,0.22); padding:10px 14px; border-radius:8px;">
+            ${STYLE_PRESETS[activeStyleKey].label}<br><span style="font-size:10px; opacity:0.8;">${sc.visualType}</span>
+          </div>
+        `;
+      }
+
+      document.getElementById('insp-id').textContent = `Scene ${idx + 1}`;
+      document.getElementById('insp-style-tag').textContent = activeStyleKey;
+      document.getElementById('insp-vtype').value = sc.visualType;
+      document.getElementById('insp-character').value = sc.character || 'None';
+      document.getElementById('insp-headline').value = sc.headline;
+      document.getElementById('insp-duration').value = sc.duration;
+      document.getElementById('insp-camera').value = sc.cameraMove;
+      document.getElementById('insp-prompt').value = sc.prompt;
+
+      const statusEl = document.getElementById('insp-asset-status');
+      statusEl.textContent = sc.assetStatus;
+      statusEl.style.color = sc.assetStatus.includes('Pending') ? 'var(--accent)' : 'var(--success)';
+
+      renderTimeline();
+    }
+
+    function editCurrentScene(field, val) {
+      scenes[selectedSceneIndex][field] = val;
+      selectScene(selectedSceneIndex);
+    }
+
+    function addCustomScene() {
+      const nextNum = scenes.length + 1;
+      scenes.push({
+        id: `scene_${nextNum}`,
+        duration: 3.5,
+        visualType: "imagen_kenburns",
+        character: "None",
+        headline: `New Scene ${nextNum}`,
+        subtext: "Edit headline, character, or prompt on the right",
+        highlight: `SCENE ${nextNum}`,
+        cameraMove: "dolly_in",
+        assetStatus: "Pending Asset",
+        prompt: `${STYLE_PRESETS[activeStyleKey].directive} Custom added scene ${nextNum}.`
+      });
+      selectScene(scenes.length - 1);
+      showToast(`Added Scene ${nextNum} to timeline`);
+    }
+
+    function duplicateSelectedScene() {
+      const copy = JSON.parse(JSON.stringify(scenes[selectedSceneIndex]));
+      copy.id = `scene_${scenes.length + 1}`;
+      copy.headline = copy.headline + " (Copy)";
+      scenes.splice(selectedSceneIndex + 1, 0, copy);
+      selectScene(selectedSceneIndex + 1);
+      showToast('Duplicated scene');
+    }
+
+    function moveSelectedScene(dir) {
+      const target = selectedSceneIndex + dir;
+      if (target < 0 || target >= scenes.length) return;
+      const tmp = scenes[selectedSceneIndex];
+      scenes[selectedSceneIndex] = scenes[target];
+      scenes[target] = tmp;
+      selectScene(target);
+    }
+
+    function deleteSelectedScene() {
+      if (scenes.length <= 2) {
+        showToast('Keep at least 2 scenes in the timeline');
+        return;
+      }
+      scenes.splice(selectedSceneIndex, 1);
+      selectScene(Math.max(0, selectedSceneIndex - 1));
+      showToast('Scene removed from timeline');
+    }
+
+    function toggleSafeZone() {
+      const sz = document.getElementById('monitor-safezone');
+      const btn = document.getElementById('safezone-toggle');
+      const on = sz.classList.toggle('visible');
+      btn.style.borderColor = on ? 'var(--accent)' : '';
+      btn.style.color = on ? 'var(--accent)' : '';
+    }
+
+    // Character Bible Rendering & Creation
+    function renderCharacters() {
+      const grid = document.getElementById('cast-bible-grid');
+      const leftList = document.getElementById('left-cast-selector');
+      const inspSelect = document.getElementById('insp-character');
+
+      document.getElementById('cast-count-text').textContent = `${CHARACTERS.length} characters`;
+
+      grid.innerHTML = CHARACTERS.map(c => `
+        <div class="cast-card">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div class="cast-avatar" style="background:${c.color}; color:#fff;">${c.initials}</div>
+            <div>
+              <strong style="font-size:13.5px; display:block;">${c.name}</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">${c.style} · ${c.voice}</span>
+            </div>
+          </div>
+          <div style="font-size:12px; color:var(--text-secondary); line-height:1.45;">${c.dna}</div>
+        </div>
+      `).join('');
+
+      leftList.innerHTML = CHARACTERS.map((c, i) => `
+        <label style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:6px; padding:7px 10px; font-size:12px; cursor:pointer;">
+          <span><strong style="color:var(--text-primary);">${c.name}</strong></span>
+          <input type="checkbox" ${i === 0 ? 'checked' : ''} style="accent-color:var(--accent);" />
+        </label>
+      `).join('');
+
+      const currentVal = inspSelect.value;
+      inspSelect.innerHTML = `<option value="None">No Character (B-Roll)</option>` +
+        CHARACTERS.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+      inspSelect.value = currentVal || 'None';
+    }
+
+    function addNewCharacter() {
+      const name = document.getElementById('new-char-name').value.trim();
+      const style = document.getElementById('new-char-style').value;
+      const dna = document.getElementById('new-char-dna').value.trim();
+      const voice = document.getElementById('new-char-voice').value;
+      if (!name || !dna) {
+        showToast('Enter both a Character Name and Character DNA description');
+        return;
+      }
+      const colors = ['#0e7490', '#d97706', '#be123c', '#15803d', '#4338ca'];
+      CHARACTERS.push({
+        name: `${name} (${style.split(' ')[0]})`,
+        initials: name.slice(0, 2).toUpperCase(),
+        color: colors[CHARACTERS.length % colors.length],
+        style,
+        voice,
+        dna
+      });
+      document.getElementById('new-char-name').value = '';
+      document.getElementById('new-char-dna').value = '';
+      renderCharacters();
+      showToast(`Saved "${name}" to Character Bible — ready to assign in Director!`);
+    }
+
+    // Free Plan Cost & Quota Calculator
+    function recalcFreePlan() {
+      const reelsPerDay = Number(document.getElementById('calc-reels').value);
+      const scenesPerReel = Number(document.getElementById('calc-scenes').value);
+      const visualEngine = document.getElementById('calc-visual-engine').value;
+      const voiceEngine = document.getElementById('calc-voice-engine').value;
+
+      document.getElementById('calc-reels-val').textContent = `${reelsPerDay} reels/day`;
+      document.getElementById('calc-scenes-val').textContent = `${scenesPerReel} scenes`;
+
+      const monthlyVideos = reelsPerDay * 30;
+      const callsPerReel = voiceEngine === 'free_gemini_tts' ? 2 : 1; // 1 storyboard JSON call (+1 optional TTS call)
+      const dailyFreeCalls = reelsPerDay * callsPerReel;
+
+      let monthlyCost = 0;
+      let summary = `${monthlyVideos} reels/month · 100% inside Free Google API Key + Free Cloud Workers`;
+      let note = `Uses only ${dailyFreeCalls} free Gemini calls/day (1-call batched storyboards). Visuals, cartoons, voice, captions & 60fps FFmpeg render all cost ₹0.`;
+
+      if (visualEngine === 'paid_api') {
+        const imgsPerReel = Math.max(2, Math.round(scenesPerReel * 0.6));
+        monthlyCost = monthlyVideos * imgsPerReel * 0.039;
+        summary = `${monthlyVideos} reels/month · Hybrid Mode (Free Script + Paid API Images)`;
+        note = `Script/storyboard stays ₹0 on your free key, while ~${imgsPerReel} paid API images per reel add ~$${monthlyCost.toFixed(2)}/mo. Switch to HF Space or Flow Bridge for $0.00.`;
+      }
+
+      document.getElementById('kpi-calls').textContent = String(dailyFreeCalls);
+      document.getElementById('kpi-videos').textContent = String(monthlyVideos);
+      const costEl = document.getElementById('kpi-cost');
+      costEl.textContent = `$${monthlyCost.toFixed(2)}`;
+      costEl.style.color = monthlyCost === 0 ? 'var(--success)' : 'var(--accent)';
+      document.getElementById('calc-summary-line').textContent = summary;
+      document.getElementById('calc-note').textContent = note;
+    }
+
+    // Simulate Render
+    let renderTimer = null;
+    function simulateRender() {
+      if (renderTimer) clearInterval(renderTimer);
+      const stages = [
+        { pct: 18, stage: 'QUEUED', msg: 'Manifest dispatched to Cloud Worker (₹0 GitHub Actions / HF Space)...' },
+        { pct: 46, stage: 'VOICE + CAPTIONS', msg: 'Generating voiceover & millisecond word-sync timestamps...' },
+        { pct: 78, stage: 'SCENE ENGINE', msg: `Composing ${scenes.length} ${STYLE_PRESETS[activeStyleKey].label} scenes at 60fps...` },
+        { pct: 100, stage: 'READY', msg: '9:16 MP4 master uploaded to Cloudflare R2. Ready to download.' }
+      ];
+      let step = 0;
+      const run = () => {
+        const s = stages[step];
+        document.getElementById('render-stage-text').textContent = `Render Status: ${s.stage}`;
+        document.getElementById('render-msg-text').textContent = s.msg;
+        document.getElementById('render-progress-fill').style.width = s.pct + '%';
+        document.getElementById('render-pct-text').textContent = s.pct + '%';
+        const btn = document.getElementById('render-action-btn');
+        if (s.pct === 100) {
+          btn.className = 'btn btn-success btn-sm';
+          btn.textContent = 'Download 9:16 MP4';
+          clearInterval(renderTimer);
+          showToast('Cloud render ready — 9:16 MP4 cached in R2');
+        } else {
+          btn.textContent = 'Rendering...';
+        }
+        step++;
+      };
+      run();
+      renderTimer = setInterval(run, 1000);
+    }
+
+    function selectChoice(el) {
+      el.parentElement.querySelectorAll('.choice-tile').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+    }
+    function selectLutCard(el) {
+      el.parentElement.querySelectorAll('.lut-card').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+    }
+    function selectSeg(el) {
+      el.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById('proto-toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 2700);
+    }
+
+    // Boot interactive prototype
+    renderCharacters();
+    selectScene(0);
+    recalcFreePlan();
+  </script>
+</body>
+</html>

@@ -7,9 +7,33 @@
 }
 
 body {
-  background-color: #05070e;
-  background-image: radial-gradient(circle at 15% 0%, rgba(99, 102, 241, 0.16), transparent 45%),
-    radial-gradient(circle at 85% 10%, rgba(245, 158, 11, 0.12), transparent 40%);
-  color: #f1f5f9;
+  background-color: #090a0c;
+  color: #f3f4f6;
   min-height: 100vh;
+}
+
+/* Crisp darkroom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #0c0e11;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.beat-grid-bar {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 22px,
+    rgba(229, 160, 13, 0.16) 22px,
+    rgba(229, 160, 13, 0.16) 23px
+  );
 }

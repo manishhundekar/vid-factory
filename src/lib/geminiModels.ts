@@ -2,59 +2,95 @@ export interface ModelOption {
   id: string;
   label: string;
   kind: "text" | "image";
+  freeTier: boolean;
   notes?: string;
 }
 
-// Curated active models as of late 2026 (used only if live models.list() cannot be reached)
+const PAID_ONLY_PATTERNS = [
+  "gemini-4-neon",
+  "gemini-4-carbon",
+  "gemini-4-argon",
+  "gemini-3-pro-image",
+  "gemini-nano-banana",
+  "flash-lite-image",
+  "flash-image",
+  "-image",
+  "gemini-omni",
+  "genie-",
+  "lyria-",
+];
+
+export function isFreeTierModel(id: string): boolean {
+  const lower = id.toLowerCase();
+  if (PAID_ONLY_PATTERNS.some((p) => lower.includes(p))) return false;
+  return (
+    lower.includes("flash-lite") ||
+    lower.includes("flash") ||
+    lower.includes("gemini-4-hydrogen")
+  );
+}
+
+// Curated active models (used if live models.list() cannot be reached)
 export const CURATED_TEXT_MODELS: ModelOption[] = [
   {
-    id: "gemini-3.5-flash-lite",
-    label: "Gemini 3.5 Flash-Lite (Recommended Free/Fast)",
-    kind: "text",
-    notes: "Fast, low-cost multimodal default",
-  },
-  {
-    id: "gemini-3.6-flash",
-    label: "Gemini 3.6 Flash",
-    kind: "text",
-  },
-  {
-    id: "gemini-3.8-flash",
-    label: "Gemini 3.8 Flash",
-    kind: "text",
-  },
-  {
     id: "gemini-4-hydrogen",
-    label: "Gemini 4 Hydrogen (Reasoning)",
+    label: "Gemini 4 Hydrogen (Free Tier Recommended)",
     kind: "text",
+    freeTier: true,
+    notes: "Fast multimodal storyboard & JSON generation on free Google API key",
+  },
+  {
+    id: "gemini-3.1-flash-lite",
+    label: "Gemini 3.1 Flash-Lite (Free Tier Ultra-Fast)",
+    kind: "text",
+    freeTier: true,
+    notes: "Highest free-tier daily throughput for rapid drafts",
+  },
+  {
+    id: "gemini-3.5-flash-lite",
+    label: "Gemini 3.5 Flash-Lite (Free Tier Fast)",
+    kind: "text",
+    freeTier: true,
+    notes: "Balanced low-latency free tier model",
+  },
+  {
+    id: "gemini-4-neon",
+    label: "Gemini 4 Neon (Paid Key — Pro Reasoning)",
+    kind: "text",
+    freeTier: false,
   },
   {
     id: "gemini-4-carbon",
-    label: "Gemini 4 Carbon (Flagship)",
+    label: "Gemini 4 Carbon (Paid Key — Deep Reasoning)",
     kind: "text",
+    freeTier: false,
   },
 ];
 
 export const CURATED_IMAGE_MODELS: ModelOption[] = [
   {
-    id: "gemini-3.1-flash-image",
-    label: "Gemini 3.1 Flash Image (Recommended)",
+    id: "gemini-3.1-flash-lite-image",
+    label: "Gemini 3.1 Flash-Lite Image (Paid Key)",
     kind: "image",
-  },
-  {
-    id: "gemini-3-pro-image",
-    label: "Gemini 3 Pro Image (High Fidelity)",
-    kind: "image",
+    freeTier: false,
   },
   {
     id: "gemini-nano-banana-2.1",
-    label: "Gemini Nano Banana 2.1",
+    label: "Gemini Nano Banana 2.1 (Paid Key — 1K/2K/4K)",
     kind: "image",
+    freeTier: false,
+  },
+  {
+    id: "gemini-3-pro-image",
+    label: "Gemini 3 Pro Image (Paid Key — High Fidelity)",
+    kind: "image",
+    freeTier: false,
   },
 ];
 
-export const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
-export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
+export const DEFAULT_TEXT_MODEL = "gemini-4-hydrogen";
+export const DEFAULT_FREE_TEXT_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 
 export function normalizeModelId(rawName: string): string {
   return rawName.replace(/^models\//i, "").trim();
@@ -65,7 +101,7 @@ export function isRetiredOrUnsupportedModel(id: string): boolean {
   return (
     lower.includes("gemini-1.") ||
     lower.includes("gemini-2.0") ||
-    lower.includes("gemini-2.5-flash") ||
+    lower.includes("gemini-pro") ||
     lower.includes("imagen-3") ||
     lower.includes("imagen-4") ||
     lower.includes("embedding") ||
@@ -98,6 +134,7 @@ export function classifyLiveModel(
         id,
         label: displayName ? `${displayName} (${id})` : id,
         kind: "image",
+        freeTier: false,
       };
     }
     return null;
@@ -107,10 +144,14 @@ export function classifyLiveModel(
     lower.startsWith("gemini-") &&
     (actions.length === 0 || actions.includes("generatecontent"))
   ) {
+    const free = isFreeTierModel(id);
     return {
       id,
-      label: displayName ? `${displayName} (${id})` : id,
+      label: displayName
+        ? `${displayName} (${free ? "Free" : "Paid"})`
+        : `${id} (${free ? "Free" : "Paid"})`,
       kind: "text",
+      freeTier: free,
     };
   }
 
