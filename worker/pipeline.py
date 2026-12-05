@@ -91,6 +91,11 @@ def generate_cube_luts() -> None:
             min(1.0, g * 1.02),
             min(1.0, b * 1.08 + 0.02),
         ),
+        "vibrant_cartoon": lambda r, g, b: (
+            min(1.0, r * 1.12 + 0.02),
+            min(1.0, g * 1.10 + 0.02),
+            min(1.0, b * 1.12 + 0.01),
+        ),
     }
     size = 17
     for name, fn in presets.items():
@@ -146,32 +151,75 @@ def synthesize_thriller_bed(duration_sec: float, bpm: int, sr: int = 24000) -> l
 
 
 def synthesize_sfx_cue(cue: str, sr: int = 24000) -> np.ndarray:
-    rng = np.random.default_rng(7)
-    if cue == "boom":
+    c = (cue or "").strip().lower()
+    if not c or c in ("none", "silent", "silence"):
+        return np.zeros(1, dtype=np.float32)
+
+    rng = np.random.default_rng(abs(hash(c)) % (2**32 - 1))
+
+    if any(k in c for k in ("rain", "thunder", "storm", "lightning")):
+        t = np.linspace(0, 1.35, int(1.35 * sr), endpoint=False)
+        rain = 0.14 * rng.standard_normal(len(t)) * np.sin(np.pi * t / 1.35)
+        thunder_rumble = 0.55 * np.sin(2 * np.pi * (48 * np.exp(-t * 1.6) + 28) * t) * np.exp(-t * 2.1)
+        crack = 0.25 * rng.standard_normal(len(t)) * np.exp(-((t - 0.12) ** 2) / 0.0025)
+        return np.clip(rain + thunder_rumble + crack, -0.9, 0.9).astype(np.float32)
+
+    if any(k in c for k in ("siren", "alarm", "alert", "police", "emergency")):
+        t = np.linspace(0, 0.9, int(0.9 * sr), endpoint=False)
+        freq = 640 + 260 * np.sin(2 * np.pi * 2.2 * t)
+        env = np.sin(np.pi * t / 0.9) ** 0.6
+        return (0.26 * np.sin(2 * np.pi * np.cumsum(freq) / sr) * env).astype(np.float32)
+
+    if any(k in c for k in ("glitch", "static", "buzz", "zap", "electric")):
+        t = np.linspace(0, 0.32, int(0.32 * sr), endpoint=False)
+        stutter = (np.sin(2 * np.pi * 28 * t) > 0).astype(np.float32)
+        return (0.32 * rng.standard_normal(len(t)) * stutter * np.exp(-t * 4.5)).astype(np.float32)
+
+    if any(k in c for k in ("chime", "bell", "ding", "coin", "sparkle", "magic")):
+        t = np.linspace(0, 0.75, int(0.75 * sr), endpoint=False)
+        wave = (
+            0.30 * np.sin(2 * np.pi * 880 * t)
+            + 0.18 * np.sin(2 * np.pi * 1318.5 * t)
+            + 0.10 * np.sin(2 * np.pi * 1760 * t)
+        ) * np.exp(-t * 5.2)
+        return wave.astype(np.float32)
+
+    if any(k in c for k in ("crowd", "cheer", "applause", "stadium", "roar")):
+        t = np.linspace(0, 1.1, int(1.1 * sr), endpoint=False)
+        env = np.sin(np.pi * t / 1.1) ** 1.3
+        noise = rng.standard_normal(len(t))
+        mod = 0.6 + 0.4 * np.sin(2 * np.pi * 7 * t)
+        return (0.24 * noise * env * mod).astype(np.float32)
+
+    if any(k in c for k in ("boom", "impact", "hit", "slam", "bass", "drop", "explosion")):
         t = np.linspace(0, 0.9, int(0.9 * sr), endpoint=False)
         freq = 95 * np.exp(-t * 6) + 34
         return (0.75 * np.sin(2 * np.pi * np.cumsum(freq) / sr) * np.exp(-t * 3.2)).astype(np.float32)
-    if cue == "whoosh":
-        t = np.linspace(0, 0.45, int(0.45 * sr), endpoint=False)
-        env = np.sin(np.pi * t / 0.45) ** 2
-        noise = rng.standard_normal(len(t))
-        return (0.35 * noise * env).astype(np.float32)
-    if cue == "riser":
+
+    if any(k in c for k in ("riser", "swell", "tension", "build", "ascend")):
         t = np.linspace(0, 0.85, int(0.85 * sr), endpoint=False)
         freq = np.linspace(90, 620, len(t))
         return (0.28 * np.sin(2 * np.pi * np.cumsum(freq) / sr) * (t / 0.85)).astype(np.float32)
-    if cue == "pop":
+
+    if any(k in c for k in ("pop", "click", "tap", "bubble", "boing", "ping")):
         t = np.linspace(0, 0.12, int(0.12 * sr), endpoint=False)
         return (0.45 * np.sin(2 * np.pi * (420 * np.exp(-t * 18)) * t) * np.exp(-t * 25)).astype(np.float32)
-    if cue == "shutter":
+
+    if any(k in c for k in ("shutter", "snap", "camera", "flash", "type", "keyboard")):
         t = np.linspace(0, 0.14, int(0.14 * sr), endpoint=False)
         return (0.40 * rng.standard_normal(len(t)) * np.exp(-t * 42)).astype(np.float32)
-    if cue == "heartbeat":
+
+    if any(k in c for k in ("heartbeat", "pulse", "thump")):
         t = np.linspace(0, 0.5, int(0.5 * sr), endpoint=False)
         p1 = np.exp(-((t - 0.08) ** 2) / 0.0008)
         p2 = 0.7 * np.exp(-((t - 0.24) ** 2) / 0.0008)
         return (0.55 * np.sin(2 * np.pi * 52 * t) * (p1 + p2)).astype(np.float32)
-    return np.zeros(1, dtype=np.float32)
+
+    # Default / unknown custom cue -> smooth subtle cinematic whoosh transition
+    t = np.linspace(0, 0.45, int(0.45 * sr), endpoint=False)
+    env = np.sin(np.pi * t / 0.45) ** 2
+    noise = rng.standard_normal(len(t))
+    return (0.30 * noise * env).astype(np.float32)
 
 
 def main() -> None:

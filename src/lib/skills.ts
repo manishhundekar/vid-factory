@@ -161,7 +161,7 @@ STEP 2 — FLEXIBLE VISUAL DIRECTION (NO RIGID NEWS LOCK):
 3. RETENTION & SHAREABILITY: Give the viewer a clear emotional payoff, surprise, laugh, or practical takeaway, ending with a natural share trigger.
 4. SEAMLESS LOOP: Write "loopLine" as the final spoken line so it flows grammatically back into the opening word of "voice.fullScript".
 5. SCENE PACING (${sceneRange}, 2.2s - 5.5s each): Craft rich, self-contained 9:16 vertical "imagenPrompt" on visual scenes incorporating the Art Direction Directive ("${artDirection}"), zero embedded text/watermarks. Include "flowPrompt" on hero motion scenes for realistic/animated video clips.
-6. CAMERA & FOLEY: Assign an intentional "cameraMove" ("dolly_in", "dolly_out", "pan_left", "pan_right", "whip_zoom") and "sfxCue" ("boom", "whoosh", "riser", "pop", "shutter", "heartbeat", "none") to each scene.
+6. CAMERA & FOLEY: Assign an expressive "cameraMove" (e.g. "dolly_in", "dolly_out", "pan_left", "pan_right", "whip_zoom", or any short snake_case camera direction) and "sfxCue" (e.g. "boom", "whoosh", "riser", "pop", "shutter", "heartbeat", "rain_thunder", "crowd_cheer", "siren", "chime", "glitch", "none", or any short snake_case foley sound matching the scene).
 
 LANGUAGE & VOICE INSTRUCTION:
 ${langGuide}
@@ -182,7 +182,7 @@ Return ONLY valid JSON matching this exact structure:
     {
       "id": "scene_1",
       "targetDurationSec": number,
-      "visualType": "hook_card" | "stat_chart" | "news_cutout" | "imagen_kenburns" | "flow_video" | "character_shot" | "split_compare",
+      "visualType": string,
       "headline": string,
       "subtext": string,
       "highlightWord": string,
@@ -190,8 +190,8 @@ Return ONLY valid JSON matching this exact structure:
       "characterIds": string[],
       "imagenPrompt": string,
       "flowPrompt": string,
-      "cameraMove": "dolly_in" | "dolly_out" | "pan_left" | "pan_right" | "whip_zoom",
-      "sfxCue": "none" | "whoosh" | "boom" | "riser" | "pop" | "shutter" | "heartbeat"
+      "cameraMove": string,
+      "sfxCue": string
     }
   ]
 }`;

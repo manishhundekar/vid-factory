@@ -1143,7 +1143,7 @@ export function DirectorWorkspace({
                     value={activeScene.visualType}
                     onChange={(e) =>
                       updateScene(safeIdx, {
-                        visualType: e.target.value as ReelScene["visualType"],
+                        visualType: e.target.value,
                       })
                     }
                     className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
@@ -1155,6 +1155,19 @@ export function DirectorWorkspace({
                     <option value="stat_chart">Animated Stat Chart</option>
                     <option value="hook_card">Kinetic Hook Card</option>
                     <option value="news_cutout">Editorial Cutout</option>
+                    {![
+                      "imagen_kenburns",
+                      "flow_video",
+                      "character_shot",
+                      "split_compare",
+                      "stat_chart",
+                      "hook_card",
+                      "news_cutout",
+                    ].includes(activeScene.visualType) && (
+                      <option value={activeScene.visualType}>
+                        {activeScene.visualType}
+                      </option>
+                    )}
                   </select>
                 </div>
 
@@ -1232,14 +1245,14 @@ export function DirectorWorkspace({
                   <input
                     type="number"
                     step={0.2}
-                    min={1.5}
-                    max={12}
+                    min={1}
+                    max={20}
                     value={activeScene.targetDurationSec}
                     onChange={(e) =>
                       updateScene(safeIdx, {
                         targetDurationSec: Math.max(
-                          1.5,
-                          Math.min(12, Number(e.target.value) || 3)
+                          1,
+                          Math.min(20, Number(e.target.value) || 3)
                         ),
                       })
                     }
@@ -1250,43 +1263,58 @@ export function DirectorWorkspace({
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
                     Camera
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="camera-move-presets"
                     value={activeScene.cameraMove}
                     onChange={(e) =>
                       updateScene(safeIdx, {
-                        cameraMove: e.target.value as ReelScene["cameraMove"],
+                        cameraMove: e.target.value,
                       })
                     }
+                    placeholder="dolly_in"
                     className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-[11px] text-white focus:outline-none focus:border-tungsten"
-                  >
-                    <option value="dolly_in">dolly_in</option>
-                    <option value="dolly_out">dolly_out</option>
-                    <option value="pan_left">pan_left</option>
-                    <option value="pan_right">pan_right</option>
-                    <option value="whip_zoom">whip_zoom</option>
-                  </select>
+                  />
+                  <datalist id="camera-move-presets">
+                    <option value="dolly_in" />
+                    <option value="dolly_out" />
+                    <option value="pan_left" />
+                    <option value="pan_right" />
+                    <option value="whip_zoom" />
+                    <option value="handheld_push" />
+                    <option value="static_lock" />
+                  </datalist>
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    SFX Cue
+                    SFX Cue (any)
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="sfx-cue-presets"
                     value={activeScene.sfxCue}
                     onChange={(e) =>
                       updateScene(safeIdx, {
-                        sfxCue: e.target.value as ReelScene["sfxCue"],
+                        sfxCue: e.target.value,
                       })
                     }
+                    placeholder="rain_thunder, boom..."
                     className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-[11px] text-white focus:outline-none focus:border-tungsten"
-                  >
-                    <option value="boom">boom</option>
-                    <option value="whoosh">whoosh</option>
-                    <option value="riser">riser</option>
-                    <option value="pop">pop</option>
-                    <option value="shutter">shutter</option>
-                    <option value="heartbeat">heartbeat</option>
-                    <option value="none">none</option>
-                  </select>
+                  />
+                  <datalist id="sfx-cue-presets">
+                    <option value="boom" />
+                    <option value="whoosh" />
+                    <option value="riser" />
+                    <option value="pop" />
+                    <option value="shutter" />
+                    <option value="heartbeat" />
+                    <option value="rain_thunder" />
+                    <option value="siren" />
+                    <option value="crowd_cheer" />
+                    <option value="chime" />
+                    <option value="glitch" />
+                    <option value="none" />
+                  </datalist>
                 </div>
               </div>
 

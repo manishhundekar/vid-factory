@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AdminSettingsSchema } from "./adminSettings";
 import { CharacterProfileSchema, VideoStylePresetEnum } from "./creativeCatalog";
 
-export const SfxCueEnum = z.enum([
+export const PRESET_SFX_CUES = [
   "none",
   "whoosh",
   "boom",
@@ -10,35 +10,68 @@ export const SfxCueEnum = z.enum([
   "pop",
   "shutter",
   "heartbeat",
-]);
+  "rain_thunder",
+  "siren",
+  "crowd_cheer",
+  "chime",
+  "glitch",
+] as const;
 
-export const VisualTypeEnum = z.enum([
-  "hook_card",
-  "stat_chart",
-  "news_cutout",
+export const PRESET_VISUAL_TYPES = [
   "imagen_kenburns",
   "flow_video",
   "character_shot",
   "split_compare",
-]);
+  "stat_chart",
+  "hook_card",
+  "news_cutout",
+] as const;
+
+export const PRESET_CAMERA_MOVES = [
+  "dolly_in",
+  "dolly_out",
+  "pan_left",
+  "pan_right",
+  "whip_zoom",
+] as const;
+
+// Allow all custom SFX, visual, and camera types so creative or AI-generated cues never fail validation
+export const SfxCueEnum = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .catch("whoosh");
+
+export const VisualTypeEnum = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .catch("imagen_kenburns");
+
+export const CameraMoveEnum = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .catch("dolly_in");
 
 export const SceneSchema = z.object({
-  id: z.string(),
-  targetDurationSec: z.number().min(1.5).max(12),
-  visualType: VisualTypeEnum,
-  headline: z.string().max(90),
-  subtext: z.string().max(180).optional(),
-  highlightWord: z.string().max(36).optional(),
+  id: z.string().min(1).max(64),
+  targetDurationSec: z.coerce.number().min(1).max(20).catch(3.5),
+  visualType: VisualTypeEnum.default("imagen_kenburns"),
+  headline: z.string().max(180).catch(""),
+  subtext: z.string().max(360).optional(),
+  highlightWord: z.string().max(80).optional(),
   chartData: z
-    .array(z.object({ label: z.string(), value: z.number() }))
-    .max(5)
+    .array(z.object({ label: z.string(), value: z.coerce.number() }))
+    .max(8)
     .optional(),
-  imagenPrompt: z.string().max(750).optional(),
-  flowPrompt: z.string().max(750).optional(),
-  characterIds: z.array(z.string()).max(4).optional(),
-  cameraMove: z
-    .enum(["dolly_in", "dolly_out", "pan_left", "pan_right", "whip_zoom"])
-    .default("dolly_in"),
+  imagenPrompt: z.string().max(1400).optional(),
+  flowPrompt: z.string().max(1400).optional(),
+  characterIds: z.array(z.string()).max(6).optional(),
+  cameraMove: CameraMoveEnum.default("dolly_in"),
   sfxCue: SfxCueEnum.default("whoosh"),
 });
 
@@ -60,31 +93,33 @@ export const ProjectUsageSchema = z.object({
 export const ReelManifestSchema = z.object({
   jobId: z.string().min(4).max(64),
   createdAt: z.string(),
-  topicTitle: z.string().min(3).max(220),
-  stylePreset: VideoStylePresetEnum.default("cinema"),
-  customArtDirection: z.string().max(500).optional(),
-  characters: z.array(CharacterProfileSchema).max(6).optional(),
-  igHookAngle: z.string().max(320),
-  ytShortsAngle: z.string().max(320),
-  loopLine: z.string().max(260),
-  hashtags: z.array(z.string()).max(12).default([]),
-  captionCopy: z.string().max(650).default(""),
+  topicTitle: z.string().min(2).max(320),
+  stylePreset: VideoStylePresetEnum.catch("cinema").default("cinema"),
+  customArtDirection: z.string().max(750).optional(),
+  characters: z.array(CharacterProfileSchema).max(8).optional(),
+  igHookAngle: z.string().max(500).catch(""),
+  ytShortsAngle: z.string().max(500).catch(""),
+  loopLine: z.string().max(420).catch(""),
+  hashtags: z.array(z.string()).max(20).default([]),
+  captionCopy: z.string().max(1200).default(""),
   voice: z.object({
-    fullScript: z.string().min(10).max(2400),
-    speakingSpeed: z.number().min(0.85).max(1.3).default(1.08),
+    fullScript: z.string().min(5).max(3600),
+    speakingSpeed: z.coerce.number().min(0.8).max(1.4).catch(1.08).default(1.08),
   }),
   audio: z.object({
-    mode: z.enum([
-      "synth_thriller_bed",
-      "r2_cc0",
-      "custom_r2_mp3",
-      "ig_native_bpm_sync",
-    ]),
+    mode: z
+      .enum([
+        "synth_thriller_bed",
+        "r2_cc0",
+        "custom_r2_mp3",
+        "ig_native_bpm_sync",
+      ])
+      .catch("synth_thriller_bed"),
     trackKey: z.string().optional(),
-    targetBpm: z.number().min(70).max(175).default(128),
+    targetBpm: z.coerce.number().min(60).max(190).catch(128).default(128),
     igAudioTitle: z.string().optional(),
   }),
-  scenes: z.array(SceneSchema).min(1).max(12),
+  scenes: z.array(SceneSchema).min(1).max(16),
   assetKeys: z
     .object({
       imagenStills: z.record(z.string(), z.string()).default({}),

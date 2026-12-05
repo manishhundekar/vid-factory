@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Loader2, LogOut, Plus, Settings } from "lucide-react";
 import { DirectorWorkspace } from "@/components/studio/DirectorWorkspace";
 import {
+  DiscoverMode,
   DiscoveryDesk,
   FilteredStory,
   TrendsResponse,
@@ -78,6 +79,7 @@ export default function StudioPage() {
   const [activeCastIds, setActiveCastIds] = useState<string[]>(["char_aarav"]);
 
   // Discovery Filters
+  const [discoverMode, setDiscoverMode] = useState<DiscoverMode>("top_trends");
   const [selectedState, setSelectedState] = useState("national");
   const [selectedCats, setSelectedCats] = useState<string[]>([
     "breaking_policy",
@@ -177,11 +179,17 @@ export default function StudioPage() {
   }, []);
 
   const loadTrends = useCallback(
-    async (overrideModel?: string, forceRefresh = false) => {
+    async (
+      overrideModel?: string,
+      forceRefresh = false,
+      overrideMode?: DiscoverMode
+    ) => {
       setLoadingTrends(true);
       setErrorMsg("");
       try {
+        const activeMode = overrideMode || discoverMode;
         const params = new URLSearchParams({
+          mode: activeMode,
           state: selectedState,
           categories: selectedCats.join(","),
           lang: feedLang,
@@ -199,18 +207,19 @@ export default function StudioPage() {
         }
         if (!res.ok) {
           const d = await res.json();
-          throw new Error(d.error || "Failed to load filtered stories");
+          throw new Error(d.error || "Failed to load live trends");
         }
         setTrends(await res.json());
       } catch (err) {
         setErrorMsg(
-          err instanceof Error ? err.message : "Failed to load stories"
+          err instanceof Error ? err.message : "Failed to load live trends"
         );
       } finally {
         setLoadingTrends(false);
       }
     },
     [
+      discoverMode,
       selectedState,
       selectedCats,
       feedLang,
@@ -631,9 +640,14 @@ export default function StudioPage() {
   function handleChooseDiscover() {
     setNewProjectModalOpen(false);
     setActiveView("discovery");
-    if (!trends) {
-      void loadTrends(selectedTextModel);
+    if (!trends || trends.mode !== discoverMode) {
+      void loadTrends(selectedTextModel, false, discoverMode);
     }
+  }
+
+  function handleDiscoverModeChange(nextMode: DiscoverMode) {
+    setDiscoverMode(nextMode);
+    void loadTrends(selectedTextModel, false, nextMode);
   }
 
   function handleStylePresetChange(nextPreset: VideoStylePreset) {
@@ -1079,13 +1093,26 @@ export default function StudioPage() {
     setManifest(null);
     setImagenPreviews({});
     setRenderStatus(null);
-    setTopic(story.title);
-    setSelectedHookNote(story.hookIdea || "");
+    const fullTopic =
+      story.trendKeyword && story.title !== story.trendKeyword
+        ? `${story.trendKeyword} — ${story.title}`
+        : story.trendKeyword || story.title;
+    setTopic(fullTopic);
+    const contextParts = [
+      story.approxTraffic
+        ? `Trending Now in India (${story.approxTraffic} live searches)`
+        : "",
+      story.hookIdea || "",
+      story.relatedHeadlines && story.relatedHeadlines.length > 0
+        ? `Related Headlines: ${story.relatedHeadlines.join(" | ")}`
+        : "",
+    ].filter(Boolean);
+    setSelectedHookNote(contextParts.join(". "));
     if (preset) {
       handleStylePresetChange(preset);
     }
     setActiveView("director");
-    showToast("Loaded story into Editor.");
+    showToast("Loaded live trend into Editor.");
   }
 
   if (authed === null) {
@@ -1238,6 +1265,8 @@ export default function StudioPage() {
 
         {activeView === "discovery" && (
           <DiscoveryDesk
+            discoverMode={discoverMode}
+            onDiscoverModeChange={handleDiscoverModeChange}
             selectedState={selectedState}
             onStateChange={setSelectedState}
             selectedCats={selectedCats}
