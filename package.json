@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/check-local-deps.mjs",
     "dev": "next dev",
+    "check:deps": "node scripts/check-local-deps.mjs --force-local",
+    "setup:local": "node scripts/check-local-deps.mjs --install",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"

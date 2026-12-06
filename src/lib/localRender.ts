@@ -184,11 +184,11 @@ export async function triggerLocalRenderWorker(
 ): Promise<{ pid?: number; logPath: string }> {
   const safeId = assertSafeJobId(jobId);
   const workerDir = path.resolve(process.cwd(), "worker");
-  const scriptPath = path.resolve(workerDir, "run_local.sh");
+  const scriptPath = path.resolve(workerDir, "run_local.mjs");
 
   if (!fs.existsSync(scriptPath)) {
     throw new Error(
-      "Local worker script worker/run_local.sh was not found in this workspace."
+      "Local worker script worker/run_local.mjs was not found in this workspace."
     );
   }
 
@@ -196,10 +196,11 @@ export async function triggerLocalRenderWorker(
   await ensureLocalDir(path.dirname(logPath));
   const logFd = fs.openSync(logPath, "a");
 
-  const child = spawn("bash", [scriptPath], {
+  const child = spawn(process.execPath, [scriptPath], {
     cwd: workerDir,
     detached: true,
     shell: false,
+    windowsHide: true,
     stdio: ["ignore", logFd, logFd],
     env: {
       ...process.env,

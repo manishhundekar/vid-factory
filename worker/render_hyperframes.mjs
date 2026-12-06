@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 const ROOT = process.cwd();
 const props = JSON.parse(fs.readFileSync(path.join(ROOT, "render_props.json"), "utf-8"));
@@ -494,11 +494,62 @@ const html = `<!DOCTYPE html>
 
 fs.writeFileSync(path.join(projDir, "index.html"), html, "utf-8");
 console.log("Rendering via HyperFrames CLI (PRODUCER_FORCE_SCREENSHOT=true)...");
-execSync(
-  `npx hyperframes render hf_project --output raw_render.mp4 --fps ${fps} --quality high`,
-  {
-    cwd: ROOT,
-    stdio: "inherit",
-    env: { ...process.env, PRODUCER_FORCE_SCREENSHOT: "true" },
+
+function resolveHyperframesBin() {
+  const pkgPath = path.join(ROOT, "node_modules", "hyperframes", "package.json");
+  if (!fs.existsSync(pkgPath)) return null;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+    const rel =
+      typeof pkg.bin === "string"
+        ? pkg.bin
+        : pkg.bin && typeof pkg.bin === "object"
+        ? pkg.bin.hyperframes || Object.values(pkg.bin)[0]
+        : null;
+    if (!rel) return null;
+    const full = path.resolve(path.dirname(pkgPath), rel);
+    return fs.existsSync(full) ? full : null;
+  } catch {
+    return null;
   }
-);
+}
+
+const safeFps = String(Math.max(15, Math.min(60, Math.round(Number(fps) || 30))));
+const hfBin = resolveHyperframesBin();
+const renderArgs = [
+  "render",
+  "hf_project",
+  "--output",
+  "raw_render.mp4",
+  "--fps",
+  safeFps,
+  "--quality",
+  "high",
+];
+
+const res = hfBin
+  ? spawnSync(process.execPath, [hfBin, ...renderArgs], {
+      cwd: ROOT,
+      stdio: "inherit",
+      shell: false,
+      windowsHide: true,
+      env: { ...process.env, PRODUCER_FORCE_SCREENSHOT: "true" },
+    })
+  : spawnSync(
+      process.platform === "win32" ? "npx.cmd" : "npx",
+      ["hyperframes", ...renderArgs],
+      {
+        cwd: ROOT,
+        stdio: "inherit",
+        shell: false,
+        windowsHide: true,
+        env: { ...process.env, PRODUCER_FORCE_SCREENSHOT: "true" },
+      }
+    );
+
+if (res.error) {
+  throw new Error(`HyperFrames CLI failed to launch: ${res.error.message}`);
+}
+if (typeof res.status === "number" && res.status !== 0) {
+  process.exit(res.status);
+}
