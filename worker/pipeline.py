@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import shutil
 import urllib.request
 from pathlib import Path
 
@@ -18,32 +19,68 @@ CACHE.mkdir(parents=True, exist_ok=True)
 ASSETS.mkdir(parents=True, exist_ok=True)
 LUTS.mkdir(parents=True, exist_ok=True)
 
-REQUIRED_ENV = [
+LOCAL_RENDER = os.environ.get("LOCAL_RENDER", "false").strip().lower() == "true"
+LOCAL_STUDIO_DIR = Path(
+    os.environ.get("LOCAL_STUDIO_DIR", str(ROOT.parent / ".local-studio"))
+).resolve()
+
+R2_ENV_KEYS = [
     "R2_ACCOUNT_ID",
     "R2_BUCKET",
     "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY",
-    "JOB_ID",
-    "MANIFEST_KEY",
 ]
+R2_CONFIGURED = all(os.environ.get(k, "").strip() for k in R2_ENV_KEYS)
+
+REQUIRED_ENV = ["JOB_ID", "MANIFEST_KEY"]
+if not LOCAL_RENDER:
+    REQUIRED_ENV.extend(R2_ENV_KEYS)
+
 missing = [k for k in REQUIRED_ENV if not os.environ.get(k, "").strip()]
 if missing:
     raise RuntimeError(
-        "Missing required environment variables / GitHub Repository Secrets: "
+        "Missing required environment variables: "
         + ", ".join(missing)
-        + ". Add R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY under GitHub Repo -> Settings -> Secrets and variables -> Actions -> Repository secrets."
+        + ". Set LOCAL_RENDER=true for local machine rendering, or configure R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY."
     )
 
-BUCKET = os.environ["R2_BUCKET"].strip()
+BUCKET = os.environ.get("R2_BUCKET", "").strip()
 JOB_ID = os.environ["JOB_ID"].strip()
 MANIFEST_KEY = os.environ["MANIFEST_KEY"].strip()
 
-r2 = boto3.client(
-    "s3",
-    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
-    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
-    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
+r2 = (
+    boto3.client(
+        "s3",
+        endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
+    )
+    if R2_CONFIGURED
+    else None
 )
+
+
+def _safe_local_path(key: str) -> Path:
+    clean = key.lstrip("/")
+    target = (LOCAL_STUDIO_DIR / clean).resolve()
+    if LOCAL_STUDIO_DIR not in target.parents and target != LOCAL_STUDIO_DIR:
+        raise ValueError(f"Unsafe asset key outside studio directory: {key}")
+    return target
+
+
+def fetch_asset(key: str, dest: Path) -> Path:
+    local_src = _safe_local_path(key)
+    if local_src.is_file():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(local_src, dest)
+        return dest
+    if r2 is not None and BUCKET:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        r2.download_file(BUCKET, key, str(dest))
+        return dest
+    raise FileNotFoundError(
+        f"Asset '{key}' not found in local studio ({local_src}) and R2 is not configured."
+    )
 
 
 def update_status(stage: str, progress: int, message: str = "") -> None:
@@ -53,12 +90,23 @@ def update_status(stage: str, progress: int, message: str = "") -> None:
         "progress": progress,
         "message": message,
     }
-    r2.put_object(
-        Bucket=BUCKET,
-        Key=f"jobs/{JOB_ID}/status.json",
-        Body=json.dumps(payload),
-        ContentType="application/json",
-    )
+    if LOCAL_RENDER or r2 is None:
+        status_path = _safe_local_path(f"jobs/{JOB_ID}/status.json")
+        status_path.parent.mkdir(parents=True, exist_ok=True)
+        status_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    if r2 is not None and BUCKET:
+        try:
+            r2.put_object(
+                Bucket=BUCKET,
+                Key=f"jobs/{JOB_ID}/status.json",
+                Body=json.dumps(payload),
+                ContentType="application/json",
+            )
+        except Exception as exc:
+            if not LOCAL_RENDER:
+                raise
+            print(f"[warn] Could not mirror status to R2: {exc}")
 
 
 def ensure_file(url: str, dest: Path) -> Path:
@@ -223,23 +271,37 @@ def synthesize_sfx_cue(cue: str, sr: int = 24000) -> np.ndarray:
 
 
 def main() -> None:
-    update_status("downloading", 15, "Downloading manifest & generating cinema LUTs...")
+    update_status("downloading", 15, "Loading manifest & generating cinema LUTs...")
     generate_cube_luts()
-    r2.download_file(BUCKET, MANIFEST_KEY, str(ROOT / "manifest.json"))
+    fetch_asset(MANIFEST_KEY, ROOT / "manifest.json")
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     settings = manifest["settings"]
 
-    # Download any Imagen stills or Google Flow clips staged in R2
+    # Fetch any staged photos or videos from local studio or R2
     asset_keys = manifest.get("assetKeys", {})
     local_assets = {"imagen": {}, "flow": {}}
+    img_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    vid_exts = {".mp4", ".mov", ".webm", ".m4v"}
     for sc_id, key in asset_keys.get("imagenStills", {}).items():
-        dest = ASSETS / f"imagen_{sc_id}.png"
-        r2.download_file(BUCKET, key, str(dest))
-        local_assets["imagen"][sc_id] = str(dest)
+        if not key:
+            continue
+        ext = Path(key).suffix.lower()
+        dest = ASSETS / f"imagen_{sc_id}{ext if ext in img_exts else '.png'}"
+        try:
+            fetch_asset(key, dest)
+            local_assets["imagen"][sc_id] = str(dest)
+        except Exception as exc:
+            print(f"[warn] Could not fetch image asset for {sc_id} ({key}): {exc}")
     for sc_id, key in asset_keys.get("flowClips", {}).items():
-        dest = ASSETS / f"flow_{sc_id}.mp4"
-        r2.download_file(BUCKET, key, str(dest))
-        local_assets["flow"][sc_id] = str(dest)
+        if not key:
+            continue
+        ext = Path(key).suffix.lower()
+        dest = ASSETS / f"flow_{sc_id}{ext if ext in vid_exts else '.mp4'}"
+        try:
+            fetch_asset(key, dest)
+            local_assets["flow"][sc_id] = str(dest)
+        except Exception as exc:
+            print(f"[warn] Could not fetch video asset for {sc_id} ({key}): {exc}")
 
     # 1. TTS Synthesis (Kokoro Hindi OR Open-Source Kannada)
     update_status("tts", 32, f"Synthesizing voice ({settings['voiceProfile']})...")
@@ -314,7 +376,7 @@ def main() -> None:
     total_dur = max(voice_duration + 0.8, 12.0)
 
     if audio_cfg["mode"] == "custom_r2_mp3" and audio_cfg.get("trackKey"):
-        r2.download_file(BUCKET, audio_cfg["trackKey"], str(ROOT / "bgm.mp3"))
+        fetch_asset(audio_cfg["trackKey"], ROOT / "bgm.mp3")
         y, b_sr = librosa.load(str(ROOT / "bgm.mp3"), sr=22050, duration=total_dur)
         _, frames = librosa.beat.beat_track(y=y, sr=b_sr)
         beats = [round(float(x), 3) for x in librosa.frames_to_time(frames, sr=b_sr)]

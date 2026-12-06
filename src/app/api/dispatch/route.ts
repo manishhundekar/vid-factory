@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import {
+  assertSafeJobId,
+  isLocalRenderEnabled,
+  triggerLocalRenderWorker,
+  writeLocalJson,
+} from "@/lib/localRender";
+import {
   assertR2WriteAllowed,
   getJsonFromR2,
   isR2Configured,
@@ -15,10 +21,12 @@ async function triggerGitHubActions(jobId: string, manifestKey: string) {
   const pat = process.env.GH_PAT?.trim();
   if (!rawOwner || !rawRepo || !pat) {
     throw new Error(
-      "GitHub Actions dispatch requires GH_OWNER, GH_REPO, and GH_PAT env vars."
+      "GitHub Actions dispatch requires GH_OWNER, GH_REPO, and GH_PAT env vars (or set LOCAL_RENDER=true in .env to render on your local machine)."
     );
   }
-  const owner = rawOwner.replace(/^https?:\/\/github\.com\//i, "").replace(/\/+$/, "");
+  const owner = rawOwner
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\/+$/, "");
   const repo = rawRepo
     .replace(/^https?:\/\/github\.com\/[^/]+\//i, "")
     .replace(/\.git$/i, "")
@@ -56,7 +64,9 @@ async function triggerGitHubActions(jobId: string, manifestKey: string) {
 async function triggerHfSpace(jobId: string, manifestKey: string) {
   const { HF_SPACE_URL, HF_WORKER_SECRET } = process.env;
   if (!HF_SPACE_URL) {
-    throw new Error("HF_SPACE_URL is not configured for Hugging Face Spaces execution.");
+    throw new Error(
+      "HF_SPACE_URL is not configured for Hugging Face Spaces execution."
+    );
   }
   const res = await fetch(`${HF_SPACE_URL.replace(/\/$/, "")}/render`, {
     method: "POST",
@@ -76,18 +86,28 @@ export async function POST(req: Request) {
   if (!authed) {
     return NextResponse.json({ error: "Admin login required" }, { status: 401 });
   }
-  if (!isR2Configured()) {
+
+  const localRender = isLocalRenderEnabled();
+  const r2Configured = isR2Configured();
+
+  if (!localRender && !r2Configured) {
     return NextResponse.json(
-      { error: "Cloudflare R2 env vars are required before cloud dispatch." },
+      {
+        error:
+          "Cloudflare R2 env vars are required before cloud dispatch (or set LOCAL_RENDER=true in .env to render locally).",
+      },
       { status: 400 }
     );
   }
 
   try {
-    // Reserve ~25 MB headroom for rendered 1080x1920 MP4 output before triggering workers
-    await assertR2WriteAllowed(25_000_000);
+    if (r2Configured) {
+      // Reserve ~25 MB headroom for rendered 1080x1920 MP4 output before triggering workers
+      await assertR2WriteAllowed(25_000_000);
+    }
 
     const parsed = ReelManifestSchema.parse(await req.json());
+    const safeJobId = assertSafeJobId(parsed.jobId);
     const nowIso = new Date().toISOString();
     const voiceLabel =
       parsed.settings.voiceProfile === "hindi_kokoro"
@@ -96,6 +116,7 @@ export async function POST(req: Request) {
 
     const manifest = {
       ...parsed,
+      jobId: safeJobId,
       usage: {
         textModelUsed: parsed.usage?.textModelUsed || parsed.settings.textModel,
         imageModelsUsed: parsed.usage?.imageModelsUsed || [],
@@ -120,70 +141,90 @@ export async function POST(req: Request) {
       },
     };
 
-    const manifestKey = `jobs/${manifest.jobId}/manifest.json`;
-    const statusKey = `jobs/${manifest.jobId}/status.json`;
-
-    await putJsonToR2(manifestKey, manifest);
-    await putJsonToR2(statusKey, {
-      jobId: manifest.jobId,
+    const manifestKey = `jobs/${safeJobId}/manifest.json`;
+    const statusKey = `jobs/${safeJobId}/status.json`;
+    const initialStatus = {
+      jobId: safeJobId,
       stage: "queued",
       progress: 8,
       engine: manifest.settings.videoEngine,
       voiceProfile: manifest.settings.voiceProfile,
-      executionTarget: manifest.settings.executionTarget,
+      executionTarget: localRender
+        ? "local_machine"
+        : manifest.settings.executionTarget,
+      message: localRender
+        ? "Starting local render pipeline on this machine..."
+        : "Queued on cloud runner...",
       updatedAt: nowIso,
-    });
+    };
 
-    // Keep jobs/index.json updated so dispatched renders always appear in Projects History
-    const existing =
-      (await getJsonFromR2<Array<Record<string, unknown>>>("jobs/index.json")) ||
-      [];
-    const updatedIndex = [
-      {
-        jobId: manifest.jobId,
-        topicTitle: manifest.topicTitle,
-        createdAt: manifest.createdAt,
-        voiceProfile: manifest.settings.voiceProfile,
-        videoEngine: manifest.settings.videoEngine,
-        sceneCount: manifest.scenes.length,
-        imageCount: Object.keys(manifest.assetKeys?.imagenStills || {}).length,
-      },
-      ...existing.filter((j) => j.jobId !== manifest.jobId),
-    ].slice(0, 50);
-    await putJsonToR2("jobs/index.json", updatedIndex).catch(() => {});
-
-    const target = manifest.settings.executionTarget;
-    const dispatchedTo: string[] = [];
-
-    if (target === "gh_actions" || target === "parallel_both") {
-      await triggerGitHubActions(manifest.jobId, manifestKey);
-      dispatchedTo.push("gh_actions");
+    // Always persist locally when LOCAL_RENDER=true
+    if (localRender) {
+      await writeLocalJson(manifestKey, manifest);
+      await writeLocalJson(statusKey, initialStatus);
     }
 
-    if (target === "hf_space") {
-      await triggerHfSpace(manifest.jobId, manifestKey);
-      dispatchedTo.push("hf_space");
-    } else if (target === "parallel_both" && process.env.HF_SPACE_URL) {
-      // Secondary parallel worker: if configured, fan out alternate language variant
-      const altProfile =
-        manifest.settings.voiceProfile === "hindi_kokoro"
-          ? "kannada_indic"
-          : "hindi_kokoro";
-      const altJobId = `${manifest.jobId}_alt`;
-      const altKey = `jobs/${altJobId}/manifest.json`;
-      await putJsonToR2(altKey, {
-        ...manifest,
-        jobId: altJobId,
-        settings: { ...manifest.settings, voiceProfile: altProfile },
-      });
-      await triggerHfSpace(altJobId, altKey);
-      dispatchedTo.push(`hf_space:${altJobId}`);
+    // Also persist to R2 when configured
+    if (r2Configured) {
+      await putJsonToR2(manifestKey, manifest);
+      await putJsonToR2(statusKey, initialStatus);
+
+      const existing =
+        (await getJsonFromR2<Array<Record<string, unknown>>>(
+          "jobs/index.json"
+        )) || [];
+      const updatedIndex = [
+        {
+          jobId: safeJobId,
+          topicTitle: manifest.topicTitle,
+          createdAt: manifest.createdAt,
+          voiceProfile: manifest.settings.voiceProfile,
+          videoEngine: manifest.settings.videoEngine,
+          sceneCount: manifest.scenes.length,
+          imageCount: Object.keys(manifest.assetKeys?.imagenStills || {}).length,
+        },
+        ...existing.filter((j) => j.jobId !== safeJobId),
+      ].slice(0, 50);
+      await putJsonToR2("jobs/index.json", updatedIndex).catch(() => {});
+    }
+
+    const dispatchedTo: string[] = [];
+
+    if (localRender) {
+      await triggerLocalRenderWorker(safeJobId, manifestKey);
+      dispatchedTo.push("local_machine");
+    } else {
+      const target = manifest.settings.executionTarget;
+      if (target === "gh_actions" || target === "parallel_both") {
+        await triggerGitHubActions(safeJobId, manifestKey);
+        dispatchedTo.push("gh_actions");
+      }
+
+      if (target === "hf_space") {
+        await triggerHfSpace(safeJobId, manifestKey);
+        dispatchedTo.push("hf_space");
+      } else if (target === "parallel_both" && process.env.HF_SPACE_URL) {
+        const altProfile =
+          manifest.settings.voiceProfile === "hindi_kokoro"
+            ? "kannada_indic"
+            : "hindi_kokoro";
+        const altJobId = `${safeJobId}_alt`;
+        const altKey = `jobs/${altJobId}/manifest.json`;
+        await putJsonToR2(altKey, {
+          ...manifest,
+          jobId: altJobId,
+          settings: { ...manifest.settings, voiceProfile: altProfile },
+        });
+        await triggerHfSpace(altJobId, altKey);
+        dispatchedTo.push(`hf_space:${altJobId}`);
+      }
     }
 
     return NextResponse.json({
       ok: true,
-      jobId: manifest.jobId,
+      jobId: safeJobId,
       dispatchedTo,
+      localRender,
       manifestKey,
       manifest,
     });

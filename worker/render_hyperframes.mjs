@@ -11,19 +11,35 @@ const projDir = path.join(ROOT, "hf_project");
 fs.rmSync(projDir, { recursive: true, force: true });
 fs.mkdirSync(path.join(projDir, "assets"), { recursive: true });
 
-// Copy local Imagen/Flow assets into hf_project/assets for clean relative serving
+// Copy local Imagen/Flow/Real-Media assets into hf_project/assets for clean relative serving
 const sceneMediaMap = {};
 for (const sc of manifest.scenes) {
   const imgSrc = localAssets?.imagen?.[sc.id];
   const vidSrc = localAssets?.flow?.[sc.id];
-  if (vidSrc && fs.existsSync(vidSrc)) {
-    const destName = `assets/flow_${sc.id}${path.extname(vidSrc) || ".mp4"}`;
-    fs.copyFileSync(vidSrc, path.join(projDir, destName));
-    sceneMediaMap[sc.id] = { type: "video", src: destName };
-  } else if (imgSrc && fs.existsSync(imgSrc)) {
-    const destName = `assets/imagen_${sc.id}${path.extname(imgSrc) || ".png"}`;
-    fs.copyFileSync(imgSrc, path.join(projDir, destName));
-    sceneMediaMap[sc.id] = { type: "image", src: destName };
+  const hasVid = Boolean(vidSrc && fs.existsSync(vidSrc));
+  const hasImg = Boolean(imgSrc && fs.existsSync(imgSrc));
+
+  const preferPhoto = sc.mediaKind === "photo";
+  if (preferPhoto) {
+    if (hasImg) {
+      const destName = `assets/imagen_${sc.id}${path.extname(imgSrc) || ".png"}`;
+      fs.copyFileSync(imgSrc, path.join(projDir, destName));
+      sceneMediaMap[sc.id] = { type: "image", src: destName };
+    } else if (hasVid) {
+      const destName = `assets/flow_${sc.id}${path.extname(vidSrc) || ".mp4"}`;
+      fs.copyFileSync(vidSrc, path.join(projDir, destName));
+      sceneMediaMap[sc.id] = { type: "video", src: destName };
+    }
+  } else {
+    if (hasVid) {
+      const destName = `assets/flow_${sc.id}${path.extname(vidSrc) || ".mp4"}`;
+      fs.copyFileSync(vidSrc, path.join(projDir, destName));
+      sceneMediaMap[sc.id] = { type: "video", src: destName };
+    } else if (hasImg) {
+      const destName = `assets/imagen_${sc.id}${path.extname(imgSrc) || ".png"}`;
+      fs.copyFileSync(imgSrc, path.join(projDir, destName));
+      sceneMediaMap[sc.id] = { type: "image", src: destName };
+    }
   }
 }
 
@@ -47,6 +63,8 @@ const normalizedScenes = manifest.scenes.map((sc, idx) => {
   return { ...sc, start, end, dur: Number((end - start).toFixed(3)) };
 });
 
+const totalScenes = normalizedScenes.length;
+
 const scenesHtml = normalizedScenes
   .map((sc, idx) => {
     const media = sceneMediaMap[sc.id];
@@ -55,6 +73,12 @@ const scenesHtml = normalizedScenes
         ? `<video class="bg-media" src="${media.src}" muted playsinline></video>`
         : `<img class="bg-media kenburns-img" data-move="${sc.cameraMove || "dolly_in"}" data-sstart="${sc.start}" data-sdur="${sc.dur}" src="${media.src}" />`
       : `<div class="bg-procedural bg-variant-${idx % 3}"></div>`;
+
+    const isCardScene =
+      !media ||
+      sc.visualType === "stat_chart" ||
+      sc.visualType === "hook_card" ||
+      sc.visualType === "news_cutout";
 
     const chartHtml =
       sc.visualType === "stat_chart" && Array.isArray(sc.chartData)
@@ -66,20 +90,46 @@ const scenesHtml = normalizedScenes
             .join("")}</div>`
         : "";
 
+    const creditHtml = sc.mediaSourceCredit
+      ? `<div class="media-credit">${escapeHtml(sc.mediaSourceCredit)}</div>`
+      : "";
+
+    const speakerHtml =
+      sc.sceneRole === "character_talking" || sc.speakerName
+        ? `<div class="speaker-tag"><span class="speaker-dot"></span>${escapeHtml(
+            sc.speakerName || "ON CAMERA"
+          )}</div>`
+        : "";
+
+    const stageHtml = isCardScene
+      ? `<div class="card-stage">
+          <div class="accent-bar"></div>
+          ${speakerHtml}
+          <h1 class="headline">${escapeHtml(sc.headline)}</h1>
+          ${sc.subtext ? `<p class="subtext">${escapeHtml(sc.subtext)}</p>` : ""}
+          ${chartHtml}
+        </div>`
+      : `<div class="lower-third">
+          ${speakerHtml}
+          <h2 class="lt-headline">${escapeHtml(sc.headline)}</h2>
+          ${
+            sc.spokenLine
+              ? `<p class="lt-subtext">&ldquo;${escapeHtml(sc.spokenLine)}&rdquo;</p>`
+              : sc.subtext
+              ? `<p class="lt-subtext">${escapeHtml(sc.subtext)}</p>`
+              : ""
+          }
+        </div>`;
+
     return `
     <section id="sc_${idx}" class="clip scene" data-start="${sc.start}" data-duration="${sc.dur}" data-end="${sc.end}" data-track-index="1">
       ${bgHtml}
-      <div class="cinema-scrim"></div>
+      <div class="${isCardScene ? "cinema-scrim" : "cinema-scrim-light"}"></div>
       <div class="hud-top">
-        <span class="badge-live">&#9679; INDIA PULSE</span>
-        <span class="scene-idx">0${idx + 1}</span>
+        <span class="scene-idx">${String(idx + 1).padStart(2, "0")} / ${String(totalScenes).padStart(2, "0")}</span>
+        ${creditHtml}
       </div>
-      <div class="card-stage">
-        <div class="accent-bar"></div>
-        <h1 class="headline">${escapeHtml(sc.headline)}</h1>
-        ${sc.subtext ? `<p class="subtext">${escapeHtml(sc.subtext)}</p>` : ""}
-        ${chartHtml}
-      </div>
+      ${stageHtml}
     </section>`;
   })
   .join("\n");
@@ -141,7 +191,7 @@ const html = `<!DOCTYPE html>
     }
     .bg-media {
       position: absolute; inset: -40px; width: 1160px; height: 2000px;
-      object-fit: cover; filter: contrast(1.1) saturate(1.08);
+      object-fit: cover; filter: contrast(1.08) saturate(1.06);
     }
     .bg-procedural {
       position: absolute; inset: 0;
@@ -162,26 +212,64 @@ const html = `<!DOCTYPE html>
       position: absolute; inset: 0;
       background: linear-gradient(180deg, rgba(4,6,12,0.72) 0%, rgba(4,6,12,0.28) 45%, rgba(4,6,12,0.88) 100%);
     }
+    .cinema-scrim-light {
+      position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(4,6,12,0.58) 0%, rgba(4,6,12,0.02) 22%, rgba(4,6,12,0.04) 58%, rgba(4,6,12,0.86) 100%);
+    }
     .letterbox-top, .letterbox-bot {
       position: absolute; left: 0; right: 0; height: 72px; background: #000; z-index: 40;
     }
     .letterbox-top { top: 0; } .letterbox-bot { bottom: 0; }
     .hud-top {
-      position: absolute; top: 135px; left: 72px; right: 72px; z-index: 15;
-      display: flex; justify-content: space-between; align-items: center;
+      position: absolute; top: 126px; left: 64px; right: 64px; z-index: 18;
+      display: flex; justify-content: space-between; align-items: center; gap: 20px;
     }
-    .badge-live {
-      background: rgba(239,68,68,0.22); border: 2px solid rgba(248,113,113,0.7);
-      color: #fecaca; padding: 10px 22px; border-radius: 999px;
+    .scene-idx {
       font-size: 26px; font-weight: 900; letter-spacing: 0.08em;
+      color: rgba(251,191,36,0.92);
+      background: rgba(6, 9, 16, 0.56);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 18px; border-radius: 10px;
     }
-    .scene-idx { font-size: 32px; font-weight: 900; color: rgba(251,191,36,0.85); }
+    .media-credit {
+      max-width: 680px;
+      font-size: 23px; font-weight: 700; letter-spacing: 0.02em;
+      color: #f1f5f9;
+      background: rgba(6, 9, 16, 0.74);
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 8px 18px; border-radius: 10px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     .card-stage {
       position: relative; z-index: 12; width: 920px; padding: 48px;
-      border-radius: 36px; background: rgba(9, 13, 24, 0.72);
+      border-radius: 28px; background: rgba(9, 13, 24, 0.76);
       border: 2px solid rgba(255,255,255,0.14);
       box-shadow: 0 32px 90px rgba(0,0,0,0.65);
       margin-bottom: 160px;
+    }
+    .lower-third {
+      position: absolute; left: 64px; right: 64px; bottom: 480px; z-index: 16;
+      padding: 24px 30px;
+      border-left: 8px solid #f59e0b;
+      border-radius: 0 18px 18px 0;
+      background: linear-gradient(90deg, rgba(6, 9, 18, 0.86) 0%, rgba(6, 9, 18, 0.58) 100%);
+      box-shadow: 0 18px 50px rgba(0,0,0,0.45);
+    }
+    .speaker-tag {
+      display: inline-flex; align-items: center; gap: 10px;
+      margin-bottom: 10px;
+      font-size: 24px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+      color: #fbbf24;
+    }
+    .speaker-dot {
+      width: 12px; height: 12px; border-radius: 999px; background: #ef4444; display: inline-block;
+    }
+    .lt-headline {
+      font-size: 46px; line-height: 1.18; font-weight: 900; color: #ffffff;
+      text-shadow: 0 4px 18px rgba(0,0,0,0.85);
+    }
+    .lt-subtext {
+      margin-top: 10px; font-size: 28px; line-height: 1.32; color: #e2e8f0; font-weight: 700;
     }
     .accent-bar {
       width: 110px; height: 10px; border-radius: 999px;
@@ -199,7 +287,7 @@ const html = `<!DOCTYPE html>
     .bar-track { height: 26px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #fbbf24); border-radius: 999px; }
     .caption-burst {
-      position: absolute; left: 70px; right: 70px; bottom: 320px; z-index: 30;
+      position: absolute; left: 70px; right: 70px; bottom: 260px; z-index: 30;
       text-align: center; font-size: 56px; font-weight: 900; line-height: 1.3;
       text-shadow: 0 6px 24px rgba(0,0,0,0.95), 0 0 4px #000;
     }
@@ -225,13 +313,13 @@ const html = `<!DOCTYPE html>
       document.querySelectorAll('.kenburns-img').forEach(img => {
         const s = Number(img.dataset.sstart), d = Math.max(0.5, Number(img.dataset.sdur));
         const p = Math.max(0, Math.min(1, (t - s) / d));
-        const sc = 1.02 + p * 0.13;
+        const sc = 1.02 + p * 0.11;
         img.style.transform = 'scale(' + sc.toFixed(4) + ')';
       });
 
       const nearest = beats.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, 999);
       const dist = Math.abs(nearest - t);
-      const beatScale = dist < 0.08 ? 1 + (0.03 * shakeAmt * (1 - dist / 0.08)) : 1;
+      const beatScale = dist < 0.08 ? 1 + (0.025 * shakeAmt * (1 - dist / 0.08)) : 1;
       document.querySelectorAll('.card-stage').forEach(el => {
         el.style.transform = 'scale(' + beatScale.toFixed(4) + ')';
       });
@@ -263,9 +351,9 @@ const html = `<!DOCTYPE html>
 
     document.querySelectorAll('.scene').forEach((sc) => {
       const s = Number(sc.dataset.start);
-      const card = sc.querySelector('.card-stage');
+      const card = sc.querySelector('.card-stage, .lower-third');
       if (card) {
-        tl.fromTo(card, { y: 42, opacity: 0.15 }, { y: 0, opacity: 1, duration: 0.35, ease: 'power3.out' }, s);
+        tl.fromTo(card, { y: 36, opacity: 0.15 }, { y: 0, opacity: 1, duration: 0.32, ease: 'power3.out' }, s);
       }
     });
 

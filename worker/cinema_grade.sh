@@ -15,6 +15,9 @@ console.log(\`LUT=\${c.lutPreset} DRAMA=\${drama} GRAIN=\${grain} VIG=\${vig} MO
 eval "$EVAL_ENV"
 
 LUT_FILE="luts/${LUT}.cube"
+if [ ! -f "$LUT_FILE" ]; then
+  LUT_FILE="luts/teal_orange_thriller.cube"
+fi
 BGM_INPUT=""
 if [ "$MODE" != "ig_native_bpm_sync" ]; then
   if [ -f "bgm.mp3" ]; then
@@ -49,22 +52,54 @@ else
     -c:a aac -b:a 192k -shortest -movflags +faststart final_reel.mp4
 fi
 
-python - <<'PY'
-import json, os, boto3
-r2 = boto3.client(
-    "s3",
-    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-)
-bucket = os.environ["R2_BUCKET"]
-job_id = os.environ["JOB_ID"]
-r2.upload_file("final_reel.mp4", bucket, f"renders/{job_id}.mp4", ExtraArgs={"ContentType": "video/mp4"})
-r2.put_object(
-    Bucket=bucket,
-    Key=f"jobs/{job_id}/status.json",
-    Body=json.dumps({"jobId": job_id, "stage": "ready", "progress": 100, "message": "Cinematic Reel Ready!"}),
-    ContentType="application/json",
-)
-print(f"Uploaded renders/{job_id}.mp4 to R2")
+PYTHON_BIN="python3"
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+fi
+
+"$PYTHON_BIN" - <<'PY'
+import json, os, shutil
+from pathlib import Path
+
+job_id = os.environ["JOB_ID"].strip()
+local_render = os.environ.get("LOCAL_RENDER", "false").strip().lower() == "true"
+local_dir = Path(os.environ.get("LOCAL_STUDIO_DIR", str(Path.cwd().parent / ".local-studio"))).resolve()
+ready_payload = {
+    "jobId": job_id,
+    "stage": "ready",
+    "progress": 100,
+    "message": "Cinematic Reel Ready!",
+}
+
+if local_render:
+    renders_dir = local_dir / "renders"
+    renders_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2("final_reel.mp4", renders_dir / f"{job_id}.mp4")
+
+    status_path = local_dir / "jobs" / job_id / "status.json"
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(json.dumps(ready_payload), encoding="utf-8")
+    print(f"Saved local render to {renders_dir / f'{job_id}.mp4'}")
+
+r2_keys = ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
+if all(os.environ.get(k, "").strip() for k in r2_keys):
+    import boto3
+
+    r2 = boto3.client(
+        "s3",
+        endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
+    )
+    bucket = os.environ["R2_BUCKET"].strip()
+    r2.upload_file("final_reel.mp4", bucket, f"renders/{job_id}.mp4", ExtraArgs={"ContentType": "video/mp4"})
+    r2.put_object(
+        Bucket=bucket,
+        Key=f"jobs/{job_id}/status.json",
+        Body=json.dumps(ready_payload),
+        ContentType="application/json",
+    )
+    print(f"Uploaded renders/{job_id}.mp4 to R2")
+elif not local_render:
+    raise RuntimeError("R2 credentials are missing and LOCAL_RENDER is not enabled.")
 PY

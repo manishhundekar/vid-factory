@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { XMLParser } from "fast-xml-parser";
 import { GoogleGenAI } from "@google/genai";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { CharacterProfile, VideoStylePreset } from "@/lib/creativeCatalog";
@@ -10,6 +11,7 @@ import {
   isRetiredOrUnsupportedModel,
   normalizeModelId,
 } from "@/lib/geminiModels";
+import { isLocalRenderEnabled, writeLocalJson } from "@/lib/localRender";
 import {
   getAdminSettings,
   getJsonFromR2,
@@ -27,6 +29,17 @@ function stripJsonFences(raw: string): string {
     .trim();
 }
 
+function decodeXmlText(raw: string): string {
+  return String(raw || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isQuotaOrMissingError(msg: string): boolean {
   return (
     msg.includes("429") ||
@@ -35,6 +48,111 @@ function isQuotaOrMissingError(msg: string): boolean {
     msg.includes("404") ||
     msg.includes("NOT_FOUND")
   );
+}
+
+/**
+ * Zero-cost live news & entity fact retrieval so scripts (even on 100% Free-Tier Gemini keys)
+ * cite concrete verified events, numbers, dates, and publisher sources instead of generic filler.
+ */
+async function fetchLiveTopicBriefing(topic: string): Promise<string[]> {
+  const cleanQuery = topic
+    .replace(/[—–|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  if (!cleanQuery || cleanQuery.length < 3) return [];
+
+  const facts: string[] = [];
+
+  const newsPromise = (async () => {
+    try {
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+        cleanQuery
+      )}&hl=en-IN&gl=IN&ceid=IN:en`;
+      const res = await fetch(rssUrl, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        },
+        signal: AbortSignal.timeout(5500),
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const xml = await res.text();
+      const parser = new XMLParser({ ignoreAttributes: false });
+      const parsed = parser.parse(xml);
+      const rawItems = parsed?.rss?.channel?.item;
+      const list = Array.isArray(rawItems)
+        ? rawItems
+        : rawItems
+        ? [rawItems]
+        : [];
+      for (const item of list.slice(0, 5)) {
+        const rawTitle = decodeXmlText(String(item.title || ""));
+        const srcObj = item.source as
+          | Record<string, unknown>
+          | string
+          | undefined;
+        const publisher =
+          typeof srcObj === "string"
+            ? decodeXmlText(srcObj)
+            : srcObj?.["#text"]
+            ? decodeXmlText(String(srcObj["#text"]))
+            : "News";
+        const pubDate = item.pubDate
+          ? new Date(String(item.pubDate)).toISOString().slice(0, 10)
+          : "";
+        const cleanTitle = rawTitle.replace(/\s+-\s+[^-]+$/, "").trim();
+        if (cleanTitle) {
+          facts.push(
+            `[${publisher}${pubDate ? `, ${pubDate}` : ""}] ${cleanTitle}`
+          );
+        }
+      }
+    } catch {
+      // Non-blocking
+    }
+  })();
+
+  const wikiPromise = (async () => {
+    try {
+      const primaryEntity = cleanQuery.split(/\s+/).slice(0, 4).join(" ");
+      const searchUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(
+        primaryEntity
+      )}&limit=1&format=json&origin=*`;
+      const sRes = await fetch(searchUrl, {
+        headers: { "User-Agent": "IndiaReelFactoryStudio/1.0" },
+        signal: AbortSignal.timeout(4000),
+        cache: "no-store",
+      });
+      if (!sRes.ok) return;
+      const sData = await sRes.json();
+      const matchedTitle = Array.isArray(sData?.[1]) ? String(sData[1][0] || "") : "";
+      if (!matchedTitle) return;
+
+      const sumRes = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+          matchedTitle
+        )}`,
+        {
+          headers: { "User-Agent": "IndiaReelFactoryStudio/1.0" },
+          signal: AbortSignal.timeout(4000),
+          cache: "no-store",
+        }
+      );
+      if (!sumRes.ok) return;
+      const sumData = await sumRes.json();
+      const extract = decodeXmlText(String(sumData?.extract || "")).slice(0, 260);
+      if (extract) {
+        facts.push(`[Background: ${matchedTitle}] ${extract}`);
+      }
+    } catch {
+      // Non-blocking
+    }
+  })();
+
+  await Promise.all([newsPromise, wikiPromise]);
+  return facts.slice(0, 6);
 }
 
 async function generateWithFallback(
@@ -46,7 +164,6 @@ async function generateWithFallback(
   let lastError: unknown = null;
 
   for (const model of candidateModels) {
-    // Only attempt Google Search Grounding when billing is unlocked (free keys often have 0 search quota and throw 429)
     if (trySearchGrounding) {
       try {
         const res = await ai.models.generateContent({
@@ -57,10 +174,10 @@ async function generateWithFallback(
             responseMimeType: "application/json",
           },
         });
-        if (res.text) return { response: res, modelUsed: model, usedSearch: true };
+        if (res.text)
+          return { response: res, modelUsed: model, usedSearch: true };
       } catch (searchErr) {
         lastError = searchErr;
-        // Fall through immediately to plain JSON generation without googleSearch
       }
     }
 
@@ -72,14 +189,14 @@ async function generateWithFallback(
           responseMimeType: "application/json",
         },
       });
-      if (res.text) return { response: res, modelUsed: model, usedSearch: false };
+      if (res.text)
+        return { response: res, modelUsed: model, usedSearch: false };
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
       if (!isQuotaOrMissingError(msg)) {
         throw err;
       }
-      // On 429 RESOURCE_EXHAUSTED or 404 NOT_FOUND for this specific model, try next free-tier fallback model
     }
   }
 
@@ -134,7 +251,11 @@ export async function POST(req: Request) {
       freeKeyOnlyMode?: boolean;
     };
 
-    const { settings } = await getAdminSettings();
+    const [{ settings }, liveFacts] = await Promise.all([
+      getAdminSettings(),
+      fetchLiveTopicBriefing(topic),
+    ]);
+
     const enforceFree =
       typeof freeKeyOnlyMode === "boolean"
         ? freeKeyOnlyMode
@@ -167,17 +288,17 @@ export async function POST(req: Request) {
     const prompt = buildDirectorSystemPrompt(
       topic,
       igYtContext ||
-        "Fast-paced short-form vertical storytelling tailored for Instagram Reels and YouTube Shorts",
+        "High-retention vertical documentary & viral storytelling for Instagram Reels and YouTube Shorts",
       settings,
       {
         stylePreset: activeStyle,
         customArtDirection,
         characters,
         sceneCountHint,
+        liveFacts,
       }
     );
 
-    // Avoid googleSearch tool in Free-Key-Only mode because free tier search grounding frequently triggers 429 RESOURCE_EXHAUSTED
     const { response, modelUsed, usedSearch } = await generateWithFallback(
       ai,
       candidateModels,
@@ -189,6 +310,57 @@ export async function POST(req: Request) {
     const generated = JSON.parse(rawText);
     const jobId = `reel_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
+    // Normalize generated scenes so every scene strictly demands EITHER "photo" OR "video"
+    // and carries a crisp realMediaQuery for fetching real editorial photos/footage.
+    const rawScenes = Array.isArray(generated?.scenes) ? generated.scenes : [];
+    const normalizedScenes = rawScenes.map(
+      (sc: Record<string, unknown>, idx: number) => {
+        const vt = String(sc.visualType || "imagen_kenburns");
+        const role = String(sc.sceneRole || "");
+        const inferredKind =
+          sc.mediaKind === "video" || sc.mediaKind === "photo"
+            ? sc.mediaKind
+            : vt === "flow_video" ||
+              vt === "character_shot" ||
+              role === "character_talking"
+            ? "video"
+            : "photo";
+
+        const inferredRole =
+          role === "real_footage" ||
+          role === "character_talking" ||
+          role === "cinematic_broll" ||
+          role === "data_visual"
+            ? role
+            : vt === "stat_chart"
+            ? "data_visual"
+            : vt === "character_shot"
+            ? "character_talking"
+            : vt === "news_cutout"
+            ? "real_footage"
+            : "cinematic_broll";
+
+        const fallbackQuery = `${topic.split(/[—–|]/)[0].trim()} ${String(
+          sc.headline || ""
+        )
+          .replace(/[^\w\s]/g, " ")
+          .trim()}`
+          .trim()
+          .slice(0, 80);
+
+        return {
+          ...sc,
+          id: String(sc.id || `scene_${idx + 1}`),
+          mediaKind: inferredKind,
+          sceneRole: inferredRole,
+          realMediaQuery: String(sc.realMediaQuery || fallbackQuery).slice(
+            0,
+            180
+          ),
+        };
+      }
+    );
+
     const voiceLabel =
       settings.voiceProfile === "hindi_kokoro"
         ? `Hindi · Kokoro (${settings.kokoroHindiVoice})`
@@ -196,6 +368,7 @@ export async function POST(req: Request) {
 
     const manifest = ReelManifestSchema.parse({
       ...generated,
+      scenes: normalizedScenes,
       jobId,
       createdAt: new Date().toISOString(),
       stylePreset: activeStyle,
@@ -224,9 +397,15 @@ export async function POST(req: Request) {
         imageApiCalls: 0,
         flowManualUploads: 0,
         renderRuns: 0,
-        usedGoogleSearchGrounding: usedSearch,
+        usedGoogleSearchGrounding: usedSearch || liveFacts.length > 0,
       },
     });
+
+    if (isLocalRenderEnabled() || !isR2Configured()) {
+      await writeLocalJson(`jobs/${manifest.jobId}/manifest.json`, manifest).catch(
+        () => {}
+      );
+    }
 
     if (isR2Configured()) {
       await putJsonToR2(`jobs/${manifest.jobId}/manifest.json`, manifest).catch(
@@ -254,6 +433,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       manifest,
       modelUsed,
+      liveFactsUsed: liveFacts.length,
       freeKeyOnlyMode: enforceFree,
     });
   } catch (err) {

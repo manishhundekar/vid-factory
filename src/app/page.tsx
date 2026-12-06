@@ -13,6 +13,7 @@ import {
 import { NewProjectModal } from "@/components/studio/NewProjectModal";
 import { PasscodeGate } from "@/components/studio/PasscodeGate";
 import { ProjectsHistoryView } from "@/components/studio/ProjectsHistoryView";
+import { RealMediaItem } from "@/components/studio/RealMediaPicker";
 import { AdminSettings, DEFAULT_ADMIN_SETTINGS } from "@/lib/adminSettings";
 import {
   CharacterProfile,
@@ -76,7 +77,7 @@ export default function StudioPage() {
   >("auto");
   const [characters, setCharacters] =
     useState<CharacterProfile[]>(DEFAULT_CHARACTERS);
-  const [activeCastIds, setActiveCastIds] = useState<string[]>(["char_aarav"]);
+  const [activeCastIds, setActiveCastIds] = useState<string[]>([]);
 
   // Discovery Filters
   const [discoverMode, setDiscoverMode] = useState<DiscoverMode>("top_trends");
@@ -100,6 +101,7 @@ export default function StudioPage() {
   const [localManifests, setLocalManifests] = useState<ReelManifest[]>([]);
   const [r2Usage, setR2Usage] = useState<R2UsageClientSummary | null>(null);
   const [r2Configured, setR2Configured] = useState(false);
+  const [localRenderEnabled, setLocalRenderEnabled] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(false);
 
   // Director / Audio / Render State
@@ -114,6 +116,9 @@ export default function StudioPage() {
 
   const [manifest, setManifest] = useState<ReelManifest | null>(null);
   const [imagenPreviews, setImagenPreviews] = useState<Record<string, string>>(
+    {}
+  );
+  const [videoPreviews, setVideoPreviews] = useState<Record<string, string>>(
     {}
   );
   const [busyMsg, setBusyMsg] = useState("");
@@ -168,6 +173,9 @@ export default function StudioPage() {
       if (res.ok) {
         const data = await res.json();
         setR2Configured(Boolean(data.r2Configured));
+        if (typeof data.localRenderEnabled === "boolean") {
+          setLocalRenderEnabled(data.localRenderEnabled);
+        }
         if (Array.isArray(data.projects)) setR2Projects(data.projects);
         if (data.r2Usage) setR2Usage(data.r2Usage);
       }
@@ -286,11 +294,25 @@ export default function StudioPage() {
     }
   }
 
+  function hydrateMediaPreviewsFromManifest(m: ReelManifest) {
+    const imgs: Record<string, string> = {};
+    const vids: Record<string, string> = {};
+    for (const [sceneId, key] of Object.entries(m.assetKeys?.imagenStills || {})) {
+      if (key) imgs[sceneId] = `/api/asset?key=${encodeURIComponent(key)}`;
+    }
+    for (const [sceneId, key] of Object.entries(m.assetKeys?.flowClips || {})) {
+      if (key) vids[sceneId] = `/api/asset?key=${encodeURIComponent(key)}`;
+    }
+    setImagenPreviews(imgs);
+    setVideoPreviews(vids);
+  }
+
   async function loadSavedJobFromR2(jobId: string) {
     if (!jobId) return;
     const localMatch = localManifests.find((m) => m.jobId === jobId);
-    if (!r2Configured && localMatch) {
+    if (!r2Configured && !localRenderEnabled && localMatch) {
       setManifest(localMatch);
+      hydrateMediaPreviewsFromManifest(localMatch);
       setTopic(localMatch.topicTitle || "");
       if (localMatch.stylePreset) setStylePreset(localMatch.stylePreset);
       if (localMatch.customArtDirection) {
@@ -317,6 +339,7 @@ export default function StudioPage() {
       }
       if (restoredManifest) {
         setManifest(restoredManifest);
+        hydrateMediaPreviewsFromManifest(restoredManifest);
         setTopic(restoredManifest.topicTitle || "");
         if (restoredManifest.stylePreset) {
           setStylePreset(restoredManifest.stylePreset);
@@ -359,10 +382,12 @@ export default function StudioPage() {
 
     if (manifest?.jobId === jobId) {
       setManifest(null);
+      setImagenPreviews({});
+      setVideoPreviews({});
       setRenderStatus(null);
     }
 
-    if (storageSource === "local" || !r2Configured) {
+    if (storageSource === "local" && !r2Configured && !localRenderEnabled) {
       showToast(`Deleted local project ${jobId}.`);
       return;
     }
@@ -374,13 +399,15 @@ export default function StudioPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      setErrorMsg(data.error || "Failed to delete project from R2.");
+      setErrorMsg(data.error || "Failed to delete project.");
       return;
     }
     if (data.r2Usage) setR2Usage(data.r2Usage);
     setR2Projects((prev) => prev.filter((p) => p.jobId !== jobId));
     showToast(
-      `Deleted project · Reclaimed ${formatBytes(data.freedBytes || 0)}.`
+      data.freedBytes
+        ? `Deleted project · Reclaimed ${formatBytes(data.freedBytes)}.`
+        : `Deleted project ${jobId}.`
     );
   }
 
@@ -451,7 +478,10 @@ export default function StudioPage() {
         const saved = JSON.parse(raw);
         if (saved.topic) setTopic(saved.topic);
         if (saved.selectedHookNote) setSelectedHookNote(saved.selectedHookNote);
-        if (saved.manifest) setManifest(saved.manifest);
+        if (saved.manifest) {
+          setManifest(saved.manifest);
+          hydrateMediaPreviewsFromManifest(saved.manifest);
+        }
         if (saved.renderStatus) {
           const st = saved.renderStatus;
           setRenderStatus({
@@ -502,6 +532,9 @@ export default function StudioPage() {
 
     if (sRes.ok) {
       const d = await sRes.json();
+      if (typeof d.localRenderEnabled === "boolean") {
+        setLocalRenderEnabled(d.localRenderEnabled);
+      }
       if (d.settings) {
         setSettings(d.settings);
         if (d.settings.textModel) setSelectedTextModel(d.settings.textModel);
@@ -630,6 +663,7 @@ export default function StudioPage() {
     setSelectedHookNote("");
     setManifest(null);
     setImagenPreviews({});
+    setVideoPreviews({});
     setRenderStatus(null);
     setStylePreset(targetPreset);
     setCustomArtDirection(getStylePreset(targetPreset).defaultDirective);
@@ -724,9 +758,13 @@ export default function StudioPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Script generation error");
       setManifest(data.manifest);
+      setImagenPreviews({});
+      setVideoPreviews({});
       upsertLocalManifest(data.manifest);
       showToast(
-        `Storyboard ready (${data.manifest.scenes.length} scenes via ${data.modelUsed}).`
+        data.liveFactsUsed > 0
+          ? `Storyboard ready (${data.manifest.scenes.length} scenes · ${data.liveFactsUsed} live news facts verified via ${data.modelUsed}).`
+          : `Storyboard ready (${data.manifest.scenes.length} scenes via ${data.modelUsed}).`
       );
     } catch (err) {
       setErrorMsg(
@@ -924,31 +962,27 @@ export default function StudioPage() {
     sceneId?: string
   ) {
     const jobId = manifest?.jobId || `draft_${Date.now()}`;
-    setBusyMsg(`Uploading ${file.name} to Cloudflare R2...`);
+    setBusyMsg(`Uploading ${file.name}...`);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/upload-url", {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("jobId", jobId);
+      formData.append("kind", kind);
+      if (sceneId) formData.append("sceneId", sceneId);
+
+      const res = await fetch("/api/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobId,
-          filename: file.name,
-          contentType: file.type || "application/octet-stream",
-          kind,
-          fileSizeBytes: file.size,
-        }),
+        body: formData,
       });
       const data = await res.json();
       if (!res.ok) {
         if (data.r2Usage) setR2Usage(data.r2Usage);
-        throw new Error(data.error || "Upload URL failed");
+        throw new Error(data.error || "Upload failed");
       }
-      const putRes = await fetch(data.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "application/octet-stream" },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error("R2 direct upload failed");
+
+      const previewUrl =
+        data.previewUrl || `/api/asset?key=${encodeURIComponent(data.key)}`;
 
       if (kind === "custom_bgm") {
         setCustomBgmKey(data.key);
@@ -966,11 +1000,13 @@ export default function StudioPage() {
         }
         showToast(`Uploaded audio track ${file.name}.`);
       } else if (kind === "flow_image" && sceneId && manifest) {
-        const localUrl = URL.createObjectURL(file);
-        setImagenPreviews((prev) => ({ ...prev, [sceneId]: localUrl }));
+        setImagenPreviews((prev) => ({ ...prev, [sceneId]: previewUrl }));
         const prevUsage = manifest.usage;
         const nextManifest: ReelManifest = {
           ...manifest,
+          scenes: manifest.scenes.map((sc) =>
+            sc.id === sceneId ? { ...sc, mediaKind: "photo" } : sc
+          ),
           assetKeys: {
             ...manifest.assetKeys,
             imagenStills: {
@@ -1004,11 +1040,15 @@ export default function StudioPage() {
         };
         setManifest(nextManifest);
         void saveManifestDraftToR2(nextManifest);
-        showToast(`Staged ${file.name} for ${sceneId}.`);
+        showToast(`Staged photo ${file.name} for ${sceneId}.`);
       } else if (kind === "flow_clip" && sceneId && manifest) {
+        setVideoPreviews((prev) => ({ ...prev, [sceneId]: previewUrl }));
         const prevUsage = manifest.usage;
         const nextManifest: ReelManifest = {
           ...manifest,
+          scenes: manifest.scenes.map((sc) =>
+            sc.id === sceneId ? { ...sc, mediaKind: "video" } : sc
+          ),
           assetKeys: {
             ...manifest.assetKeys,
             flowClips: {
@@ -1042,7 +1082,7 @@ export default function StudioPage() {
         };
         setManifest(nextManifest);
         void saveManifestDraftToR2(nextManifest);
-        showToast(`Staged Flow video ${file.name} for ${sceneId}.`);
+        showToast(`Staged video ${file.name} for ${sceneId}.`);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Upload error");
@@ -1051,10 +1091,112 @@ export default function StudioPage() {
     }
   }
 
+  async function handleStageRealMedia(sceneId: string, item: RealMediaItem) {
+    if (!manifest) return;
+    setErrorMsg("");
+    setBusyMsg(`Staging real ${item.kind} (${item.credit})...`);
+    try {
+      const res = await fetch("/api/news-media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: manifest.jobId,
+          sceneId,
+          mediaUrl: item.mediaUrl,
+          kind: item.kind,
+          credit: item.credit,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.r2Usage) setR2Usage(data.r2Usage);
+        throw new Error(data.error || "Failed to stage real media");
+      }
+
+      const previewUrl =
+        data.previewUrl || `/api/asset?key=${encodeURIComponent(data.key)}`;
+
+      if (item.kind === "photo") {
+        setImagenPreviews((prev) => ({ ...prev, [sceneId]: previewUrl }));
+      } else {
+        setVideoPreviews((prev) => ({ ...prev, [sceneId]: previewUrl }));
+      }
+
+      const prevUsage = manifest.usage;
+      const nextManifest: ReelManifest = {
+        ...manifest,
+        scenes: manifest.scenes.map((sc) =>
+          sc.id === sceneId
+            ? {
+                ...sc,
+                mediaKind: item.kind,
+                mediaSourceCredit: data.credit || item.credit,
+                mediaSourceUrl: item.mediaUrl,
+              }
+            : sc
+        ),
+        assetKeys: {
+          ...manifest.assetKeys,
+          imagenStills:
+            item.kind === "photo"
+              ? {
+                  ...manifest.assetKeys.imagenStills,
+                  [sceneId]: data.key,
+                }
+              : manifest.assetKeys.imagenStills,
+          flowClips:
+            item.kind === "video"
+              ? {
+                  ...manifest.assetKeys.flowClips,
+                  [sceneId]: data.key,
+                }
+              : manifest.assetKeys.flowClips,
+        },
+        usage: {
+          textModelUsed:
+            prevUsage?.textModelUsed || manifest.settings.textModel,
+          imageModelsUsed: prevUsage?.imageModelsUsed || [],
+          imageProvidersUsed: Array.from(
+            new Set([
+              ...(prevUsage?.imageProvidersUsed || []),
+              "real_news_media",
+            ])
+          ),
+          voiceEngineUsed: prevUsage?.voiceEngineUsed,
+          videoEngineUsed:
+            prevUsage?.videoEngineUsed || manifest.settings.videoEngine,
+          freeTierOnly:
+            prevUsage?.freeTierOnly ?? manifest.settings.freeKeyOnlyMode,
+          scriptCalls: prevUsage?.scriptCalls ?? 1,
+          imageApiCalls: prevUsage?.imageApiCalls ?? 0,
+          flowManualUploads: (prevUsage?.flowManualUploads ?? 0) + 1,
+          renderRuns: prevUsage?.renderRuns ?? 0,
+          lastRenderedAt: prevUsage?.lastRenderedAt,
+          usedGoogleSearchGrounding:
+            prevUsage?.usedGoogleSearchGrounding ?? false,
+        },
+      };
+
+      setManifest(nextManifest);
+      void saveManifestDraftToR2(nextManifest);
+      showToast(`Staged real ${item.kind} · Credit: ${data.credit || item.credit}`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to stage real media"
+      );
+    } finally {
+      setBusyMsg("");
+    }
+  }
+
   async function handleDispatchRender() {
     if (!manifest) return;
     setErrorMsg("");
-    setBusyMsg("Dispatching manifest to Cloud Render Worker...");
+    setBusyMsg(
+      localRenderEnabled
+        ? "Launching Local Machine Render Worker..."
+        : "Dispatching manifest to Cloud Render Worker..."
+    );
     try {
       const res = await fetch("/api/dispatch", {
         method: "POST",
@@ -1078,7 +1220,11 @@ export default function StudioPage() {
         downloadUrl: null,
         videoReady: false,
       });
-      showToast("Dispatched to cloud render worker.");
+      showToast(
+        localRenderEnabled
+          ? "Local render worker started on this machine."
+          : "Dispatched to cloud render worker."
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Dispatch failed");
     } finally {
@@ -1092,6 +1238,7 @@ export default function StudioPage() {
   ) {
     setManifest(null);
     setImagenPreviews({});
+    setVideoPreviews({});
     setRenderStatus(null);
     const fullTopic =
       story.trendKeyword && story.title !== story.trendKeyword
@@ -1324,6 +1471,8 @@ export default function StudioPage() {
               if (saveDraft) void saveManifestDraftToR2(next);
             }}
             imagenPreviews={imagenPreviews}
+            videoPreviews={videoPreviews}
+            localRenderEnabled={localRenderEnabled}
             busyMsg={busyMsg}
             onGenerateScript={() => void handleGenerateScript()}
             onGenerateImagen={(sceneId, prompt) =>
@@ -1335,6 +1484,7 @@ export default function StudioPage() {
             onUploadToR2={(file, kind, sceneId) =>
               void handleUploadToR2(file, kind, sceneId)
             }
+            onStageRealMedia={handleStageRealMedia}
             onDispatchRender={() => void handleDispatchRender()}
             renderStatus={renderStatus}
             onCopyFeedback={showToast}

@@ -57,13 +57,27 @@ export const CameraMoveEnum = z
   .max(64)
   .catch("dolly_in");
 
+export const SceneMediaKindEnum = z.enum(["photo", "video"]).catch("photo");
+
+export const SceneRoleEnum = z
+  .enum(["real_footage", "character_talking", "cinematic_broll", "data_visual"])
+  .catch("cinematic_broll");
+
 export const SceneSchema = z.object({
   id: z.string().min(1).max(64),
   targetDurationSec: z.coerce.number().min(1).max(20).catch(3.5),
+  mediaKind: SceneMediaKindEnum.default("photo"),
+  sceneRole: SceneRoleEnum.default("cinematic_broll"),
   visualType: VisualTypeEnum.default("imagen_kenburns"),
   headline: z.string().max(180).catch(""),
   subtext: z.string().max(360).optional(),
   highlightWord: z.string().max(80).optional(),
+  spokenLine: z.string().max(600).optional(),
+  speakerName: z.string().max(80).optional(),
+  realMediaQuery: z.string().max(180).optional(),
+  mediaSourceCredit: z.string().max(140).optional(),
+  mediaSourceUrl: z.string().max(500).optional(),
+  useClipAudio: z.boolean().optional(),
   chartData: z
     .array(z.object({ label: z.string(), value: z.coerce.number() }))
     .max(8)

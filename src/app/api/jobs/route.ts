@@ -1,7 +1,17 @@
+import fsp from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { VideoStylePreset } from "@/lib/creativeCatalog";
+import {
+  deleteLocalJob,
+  isLocalRenderEnabled,
+  keyToLocalPath,
+  listLocalJobIds,
+  localFileExists,
+  readLocalJson,
+  writeLocalJson,
+} from "@/lib/localRender";
 import {
   describeVoiceProfile,
   ProjectHistoryItem,
@@ -62,19 +72,23 @@ function toClientR2Usage(summary: R2UsageSummary): R2UsageClientSummary {
   };
 }
 
-async function hydrateProjectItem(
-  jobId: string,
-  indexed: SavedJobSummary | undefined,
-  storage: R2ProjectStorage | undefined
-): Promise<ProjectHistoryItem> {
-  const [manifest, statusObj] = await Promise.all([
-    storage?.hasManifest || indexed
-      ? getJsonFromR2<ReelManifest>(`jobs/${jobId}/manifest.json`)
-      : Promise.resolve(null),
-    getJsonFromR2<JobStatusFile>(`jobs/${jobId}/status.json`),
+async function hydrateLocalProjectItem(jobId: string): Promise<ProjectHistoryItem> {
+  const [manifest, statusObj, hasMp4] = await Promise.all([
+    readLocalJson<ReelManifest>(`jobs/${jobId}/manifest.json`),
+    readLocalJson<JobStatusFile>(`jobs/${jobId}/status.json`),
+    localFileExists(`renders/${jobId}.mp4`),
   ]);
 
-  const hasMp4 = Boolean(storage?.hasRenderedMp4);
+  let mp4Bytes = 0;
+  if (hasMp4) {
+    try {
+      const st = await fsp.stat(keyToLocalPath(`renders/${jobId}.mp4`));
+      mp4Bytes = st.size;
+    } catch {
+      // ignore
+    }
+  }
+
   const downloadUrl = hasMp4 ? `/api/video/${encodeURIComponent(jobId)}` : null;
   const rawStage = statusObj?.stage;
   const status: ProjectHistoryItem["status"] = hasMp4
@@ -91,6 +105,113 @@ async function hydrateProjectItem(
     ? 100
     : typeof statusObj?.progress === "number"
     ? statusObj.progress
+    : status === "draft"
+    ? 0
+    : 10;
+
+  const stillsCount = Object.keys(manifest?.assetKeys?.imagenStills || {}).length;
+  const flowCount = Object.keys(manifest?.assetKeys?.flowClips || {}).length;
+
+  return {
+    jobId,
+    topicTitle: manifest?.topicTitle || `Local Project (${jobId})`,
+    createdAt: manifest?.createdAt || statusObj?.updatedAt || new Date().toISOString(),
+    updatedAt: statusObj?.updatedAt || null,
+    stylePreset: (manifest?.stylePreset as VideoStylePreset) || "cinema",
+    sceneCount: manifest?.scenes.length ?? 0,
+    status,
+    progress,
+    statusMessage: statusObj?.error || statusObj?.message || null,
+    downloadUrl,
+    usage: {
+      textModel:
+        manifest?.usage?.textModelUsed ||
+        manifest?.settings?.textModel ||
+        "gemini-4-hydrogen",
+      imageModels: manifest?.usage?.imageModelsUsed || [],
+      imageProviders: manifest?.usage?.imageProvidersUsed || ["flow_manual_only"],
+      voiceEngine:
+        manifest?.usage?.voiceEngineUsed ||
+        describeVoiceProfile(
+          manifest?.settings?.voiceProfile || "hindi_kokoro",
+          manifest?.settings?.kokoroHindiVoice,
+          manifest?.settings?.kannadaEngine
+        ),
+      videoEngine:
+        manifest?.usage?.videoEngineUsed ||
+        manifest?.settings?.videoEngine ||
+        "hyperframes",
+      executionTarget: "local_machine",
+      lutPreset: manifest?.settings?.cinematic?.lutPreset || "teal_orange",
+      targetFps: manifest?.settings?.cinematic?.targetFps || 30,
+      freeTierOnly:
+        typeof manifest?.usage?.freeTierOnly === "boolean"
+          ? manifest.usage.freeTierOnly
+          : manifest?.settings?.freeKeyOnlyMode ?? true,
+      scriptCalls: manifest?.usage?.scriptCalls ?? (manifest ? 1 : 0),
+      imageApiCalls: manifest?.usage?.imageApiCalls ?? 0,
+      flowManualUploads: manifest?.usage?.flowManualUploads ?? flowCount,
+      renderRuns: manifest?.usage?.renderRuns ?? (hasMp4 ? 1 : 0),
+      usedGoogleSearchGrounding:
+        manifest?.usage?.usedGoogleSearchGrounding ?? false,
+      lastRenderedAt: manifest?.usage?.lastRenderedAt || null,
+    },
+    cache: {
+      manifestCached: Boolean(manifest),
+      manifestBytes: 0,
+      stillsCachedCount: stillsCount,
+      stillsNeededCount: manifest?.scenes.length ?? 0,
+      stillsBytes: 0,
+      flowClipsCachedCount: flowCount,
+      flowClipsBytes: 0,
+      audioMode: manifest?.audio?.mode || "synth_thriller_bed",
+      customAudioCached: Boolean(manifest?.audio?.trackKey),
+      audioBytes: 0,
+      renderedMp4Cached: hasMp4,
+      renderedMp4Bytes: mp4Bytes,
+      charactersCount: manifest?.characters?.length || 0,
+      totalBytes: mp4Bytes,
+      fileCount: stillsCount + flowCount + (hasMp4 ? 1 : 0) + (manifest ? 1 : 0),
+      storageSource: "local",
+    },
+  };
+}
+
+async function hydrateProjectItem(
+  jobId: string,
+  indexed: SavedJobSummary | undefined,
+  storage: R2ProjectStorage | undefined
+): Promise<ProjectHistoryItem> {
+  const [manifest, statusObj, localMp4, localStatus] = await Promise.all([
+    storage?.hasManifest || indexed
+      ? getJsonFromR2<ReelManifest>(`jobs/${jobId}/manifest.json`)
+      : Promise.resolve(null),
+    getJsonFromR2<JobStatusFile>(`jobs/${jobId}/status.json`),
+    localFileExists(`renders/${jobId}.mp4`),
+    readLocalJson<JobStatusFile>(`jobs/${jobId}/status.json`),
+  ]);
+
+  const effectiveStatus = isLocalRenderEnabled()
+    ? localStatus || statusObj
+    : statusObj || localStatus;
+
+  const hasMp4 = Boolean(storage?.hasRenderedMp4 || localMp4);
+  const downloadUrl = hasMp4 ? `/api/video/${encodeURIComponent(jobId)}` : null;
+  const rawStage = effectiveStatus?.stage;
+  const status: ProjectHistoryItem["status"] = hasMp4
+    ? "ready"
+    : rawStage === "failed" || Boolean(effectiveStatus?.error)
+    ? "failed"
+    : rawStage === "queued"
+    ? "queued"
+    : rawStage && rawStage !== "ready"
+    ? "rendering"
+    : "draft";
+
+  const progress = hasMp4
+    ? 100
+    : typeof effectiveStatus?.progress === "number"
+    ? effectiveStatus.progress
     : status === "draft"
     ? 0
     : 10;
@@ -148,12 +269,12 @@ async function hydrateProjectItem(
       indexed?.createdAt ||
       storage?.lastModified ||
       new Date().toISOString(),
-    updatedAt: statusObj?.updatedAt || storage?.lastModified || null,
+    updatedAt: effectiveStatus?.updatedAt || storage?.lastModified || null,
     stylePreset: (manifest?.stylePreset as VideoStylePreset) || "cinema",
     sceneCount: manifest?.scenes.length ?? indexed?.sceneCount ?? 0,
     status,
     progress,
-    statusMessage: statusObj?.error || statusObj?.message || null,
+    statusMessage: effectiveStatus?.error || effectiveStatus?.message || null,
     downloadUrl,
     usage: {
       textModel:
@@ -168,7 +289,9 @@ async function hydrateProjectItem(
         manifest?.settings?.videoEngine ||
         indexed?.videoEngine ||
         "hyperframes",
-      executionTarget: manifest?.settings?.executionTarget || "gh_actions",
+      executionTarget: isLocalRenderEnabled()
+        ? "local_machine"
+        : manifest?.settings?.executionTarget || "gh_actions",
       lutPreset: manifest?.settings?.cinematic?.lutPreset || "teal_orange",
       targetFps: manifest?.settings?.cinematic?.targetFps || 30,
       freeTierOnly:
@@ -184,7 +307,9 @@ async function hydrateProjectItem(
         manifest?.usage?.usedGoogleSearchGrounding ?? false,
       lastRenderedAt:
         manifest?.usage?.lastRenderedAt ||
-        (hasMp4 ? statusObj?.updatedAt || storage?.lastModified || null : null),
+        (hasMp4
+          ? effectiveStatus?.updatedAt || storage?.lastModified || null
+          : null),
     },
     cache: {
       manifestCached: Boolean(storage?.hasManifest || manifest),
@@ -217,30 +342,45 @@ export async function GET(req: Request) {
       { status: 401 }
     );
   }
-  if (!isR2Configured()) {
-    return NextResponse.json(
-      {
-        jobs: [],
-        projects: [],
-        manifest: null,
-        r2Configured: false,
-        r2Usage: toClientR2Usage(createUnconfiguredUsageSummary()),
-      },
-      { headers: { "Cache-Control": "private, no-store" } }
-    );
-  }
 
   const { searchParams } = new URL(req.url);
   const jobId = searchParams.get("jobId");
   const includeDetails = searchParams.get("details") === "1";
   const forceRefresh = searchParams.get("refresh") === "1";
+  const r2Configured = isR2Configured();
 
   if (jobId) {
-    const manifest = await getJsonFromR2<ReelManifest>(
+    const localManifest = await readLocalJson<ReelManifest>(
       `jobs/${jobId}/manifest.json`
     );
+    const r2Manifest = r2Configured
+      ? await getJsonFromR2<ReelManifest>(`jobs/${jobId}/manifest.json`)
+      : null;
+    const manifest = isLocalRenderEnabled()
+      ? localManifest || r2Manifest
+      : r2Manifest || localManifest;
     return NextResponse.json(
       { manifest },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
+
+  const localIds = await listLocalJobIds();
+
+  if (!r2Configured) {
+    const localProjects = includeDetails
+      ? await Promise.all(localIds.slice(0, 50).map(hydrateLocalProjectItem))
+      : [];
+    localProjects.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return NextResponse.json(
+      {
+        jobs: [],
+        projects: localProjects,
+        manifest: null,
+        r2Configured: false,
+        localRenderEnabled: isLocalRenderEnabled(),
+        r2Usage: toClientR2Usage(createUnconfiguredUsageSummary()),
+      },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   }
@@ -255,25 +395,24 @@ export async function GET(req: Request) {
       {
         jobs: indexedJobs,
         r2Configured: true,
+        localRenderEnabled: isLocalRenderEnabled(),
         r2Usage: toClientR2Usage(usageSummary),
       },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   }
 
-  // Merge indexed jobs + any R2 job folders / rendered MP4s so nothing hides from R2 billing!
   const indexedMap = new Map<string, SavedJobSummary>();
   for (const j of indexedJobs) {
     indexedMap.set(j.jobId, j);
   }
 
-  const allJobIds = new Set<string>([
+  const r2JobIds = new Set<string>([
     ...indexedJobs.map((j) => j.jobId),
     ...Object.keys(usageSummary.byJob),
   ]);
 
-  // Sort candidates by recency before hydrating manifests (cap at 50 to keep Class B reads modest)
-  const sortedIds = Array.from(allJobIds)
+  const sortedIds = Array.from(r2JobIds)
     .sort((a, b) => {
       const timeA =
         indexedMap.get(a)?.createdAt || usageSummary.byJob[a]?.lastModified || "";
@@ -295,6 +434,15 @@ export async function GET(req: Request) {
     projects.push(...hydrated);
   }
 
+  // Merge any local-only projects created in LOCAL_RENDER mode
+  const localOnlyIds = localIds.filter((id) => !r2JobIds.has(id)).slice(0, 20);
+  if (localOnlyIds.length > 0) {
+    const localOnlyProjects = await Promise.all(
+      localOnlyIds.map(hydrateLocalProjectItem)
+    );
+    projects.push(...localOnlyProjects);
+  }
+
   projects.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return NextResponse.json(
@@ -302,6 +450,7 @@ export async function GET(req: Request) {
       jobs: indexedJobs,
       projects,
       r2Configured: true,
+      localRenderEnabled: isLocalRenderEnabled(),
       r2Usage: toClientR2Usage(usageSummary),
     },
     { headers: { "Cache-Control": "private, no-store" } }
@@ -316,12 +465,23 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
-  if (!isR2Configured()) {
-    return NextResponse.json({ saved: false, r2Configured: false });
-  }
 
   try {
     const manifest = ReelManifestSchema.parse(await req.json());
+    const r2Configured = isR2Configured();
+
+    if (isLocalRenderEnabled() || !r2Configured) {
+      await writeLocalJson(`jobs/${manifest.jobId}/manifest.json`, manifest);
+    }
+
+    if (!r2Configured) {
+      return NextResponse.json({
+        saved: true,
+        r2Configured: false,
+        savedLocally: true,
+      });
+    }
+
     await putJsonToR2(`jobs/${manifest.jobId}/manifest.json`, manifest);
 
     const existing = (await getJsonFromR2<SavedJobSummary[]>(INDEX_KEY)) || [];
@@ -374,46 +534,57 @@ export async function DELETE(req: Request) {
       { status: 401 }
     );
   }
-  if (!isR2Configured()) {
-    return NextResponse.json(
-      { error: "Cloudflare R2 is not configured." },
-      { status: 400 }
-    );
-  }
 
   try {
     const body = DeleteBodySchema.parse(await req.json());
+    const r2Configured = isR2Configured();
     let deletedCount = 0;
     let freedBytes = 0;
 
     if (body.action === "delete_project") {
-      const res = await deleteProjectFromR2(body.jobId, { keepDraft: false });
-      deletedCount = res.deletedCount;
-      freedBytes = res.freedBytes;
-    } else if (body.action === "prune_mp4") {
-      const res = await deleteProjectFromR2(body.jobId, { keepDraft: true });
-      deletedCount = res.deletedCount;
-      freedBytes = res.freedBytes;
-    } else if (body.action === "clear_cache") {
-      const res = await clearTrendsCacheInR2();
-      deletedCount = res.deletedCount;
-      freedBytes = res.freedBytes;
-    } else if (body.action === "prune_oldest_mp4s") {
-      const usage = await getR2UsageSummary(true);
-      const withMp4 = Object.values(usage.byJob)
-        .filter((j) => j.hasRenderedMp4)
-        .sort((a, b) =>
-          (b.lastModified || "").localeCompare(a.lastModified || "")
-        );
-      const toPrune = withMp4.slice(body.keepLatest);
-      for (const proj of toPrune) {
-        const res = await deleteProjectFromR2(proj.jobId, { keepDraft: true });
+      const localRes = await deleteLocalJob(body.jobId, { keepDraft: false });
+      deletedCount += localRes.deletedCount;
+      freedBytes += localRes.freedBytes;
+      if (r2Configured) {
+        const res = await deleteProjectFromR2(body.jobId, { keepDraft: false });
         deletedCount += res.deletedCount;
         freedBytes += res.freedBytes;
       }
+    } else if (body.action === "prune_mp4") {
+      const localRes = await deleteLocalJob(body.jobId, { keepDraft: true });
+      deletedCount += localRes.deletedCount;
+      freedBytes += localRes.freedBytes;
+      if (r2Configured) {
+        const res = await deleteProjectFromR2(body.jobId, { keepDraft: true });
+        deletedCount += res.deletedCount;
+        freedBytes += res.freedBytes;
+      }
+    } else if (body.action === "clear_cache") {
+      if (r2Configured) {
+        const res = await clearTrendsCacheInR2();
+        deletedCount = res.deletedCount;
+        freedBytes = res.freedBytes;
+      }
+    } else if (body.action === "prune_oldest_mp4s") {
+      if (r2Configured) {
+        const usage = await getR2UsageSummary(true);
+        const withMp4 = Object.values(usage.byJob)
+          .filter((j) => j.hasRenderedMp4)
+          .sort((a, b) =>
+            (b.lastModified || "").localeCompare(a.lastModified || "")
+          );
+        const toPrune = withMp4.slice(body.keepLatest);
+        for (const proj of toPrune) {
+          const res = await deleteProjectFromR2(proj.jobId, { keepDraft: true });
+          deletedCount += res.deletedCount;
+          freedBytes += res.freedBytes;
+        }
+      }
     }
 
-    const updatedUsage = await getR2UsageSummary(true);
+    const updatedUsage = r2Configured
+      ? await getR2UsageSummary(true)
+      : createUnconfiguredUsageSummary();
     return NextResponse.json({
       ok: true,
       deletedCount,

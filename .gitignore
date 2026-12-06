@@ -9,6 +9,7 @@ next-env.d.ts
 worker/.cache/
 worker/models/
 worker/out/
+.local-studio/
 *.mp4
 *.wav
 *.onnx
