@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import shutil
 import urllib.request
 from pathlib import Path
@@ -270,6 +271,112 @@ def synthesize_sfx_cue(cue: str, sr: int = 24000) -> np.ndarray:
     return (0.30 * noise * env).astype(np.float32)
 
 
+def _word_phonetic_weight(token: str) -> float:
+    """Estimate relative spoken duration weight of a Devanagari/Kannada/Latin word."""
+    core = re.sub(r"[^\w\u0900-\u097F\u0C80-\u0CFF]", "", token)
+    base = float(max(2, len(core)))
+    # Add slight natural pause weight after sentence-ending punctuation
+    if re.search(r"[।.?!—]$", token):
+        base += 1.4
+    elif re.search(r"[,;:]$", token):
+        base += 0.6
+    return base
+
+
+def align_script_words_to_audio(
+    script_text: str,
+    whisper_words: list[dict],
+    voice_duration: float,
+) -> list[dict]:
+    """
+    Map the exact ground-truth script words (Hindi Devanagari / Kannada) onto
+    faster-whisper's detected spoken-word timing intervals.
+
+    This prevents Whisper's well-known Hindi->Urdu Perso-Arabic script drift
+    and proper-noun misspellings while preserving real speech pacing and pauses.
+    """
+    script_tokens = [tok for tok in re.split(r"\s+", (script_text or "").strip()) if tok]
+    if not script_tokens:
+        return whisper_words
+
+    # Sanitize whisper word intervals so they are strictly positive and ordered
+    clean_intervals: list[tuple[float, float]] = []
+    for w in whisper_words:
+        s = max(0.0, float(w.get("start", 0.0)))
+        e = max(s + 0.05, float(w.get("end", s + 0.05)))
+        if clean_intervals and s < clean_intervals[-1][0]:
+            s = clean_intervals[-1][0]
+            e = max(s + 0.05, e)
+        clean_intervals.append((s, e))
+
+    # Fallback if Whisper produced no word intervals at all
+    if not clean_intervals:
+        safe_dur = max(1.0, float(voice_duration))
+        weights = [_word_phonetic_weight(tok) for tok in script_tokens]
+        total_w = sum(weights) or 1.0
+        cursor = 0.04
+        usable = max(0.5, safe_dur - 0.08)
+        aligned: list[dict] = []
+        for tok, wt in zip(script_tokens, weights):
+            dur = max(0.08, usable * (wt / total_w))
+            end = min(safe_dur, cursor + dur)
+            aligned.append({"word": tok, "start": round(cursor, 3), "end": round(end, 3)})
+            cursor = end
+        return aligned
+
+    # Exact 1-to-1 match with Whisper's word count: reuse exact word boundaries
+    if len(clean_intervals) == len(script_tokens):
+        return [
+            {
+                "word": tok,
+                "start": round(s, 3),
+                "end": round(max(s + 0.08, e), 3),
+            }
+            for tok, (s, e) in zip(script_tokens, clean_intervals)
+        ]
+
+    # Piecewise-linear mapping across active spoken segments (preserves pauses)
+    cum_speech: list[tuple[float, float, float, float]] = []
+    acc = 0.0
+    for s, e in clean_intervals:
+        dur = max(0.05, e - s)
+        cum_speech.append((acc, acc + dur, s, e))
+        acc += dur
+    total_speech = max(acc, 0.05)
+
+    def map_speech_pos(pos: float) -> float:
+        clamped = max(0.0, min(total_speech, pos))
+        for c0, c1, s, e in cum_speech:
+            if clamped <= c1 or c1 == total_speech:
+                frac = (clamped - c0) / max(1e-6, c1 - c0)
+                return s + frac * (e - s)
+        return cum_speech[-1][3]
+
+    weights = [_word_phonetic_weight(tok) for tok in script_tokens]
+    total_weight = sum(weights) or 1.0
+    w_acc = 0.0
+    aligned_words: list[dict] = []
+    prev_start = 0.0
+
+    for tok, wt in zip(script_tokens, weights):
+        p0 = (w_acc / total_weight) * total_speech
+        w_acc += wt
+        p1 = (w_acc / total_weight) * total_speech
+
+        start = max(prev_start, map_speech_pos(p0))
+        end = max(start + 0.08, map_speech_pos(p1))
+        aligned_words.append(
+            {
+                "word": tok,
+                "start": round(start, 3),
+                "end": round(end, 3),
+            }
+        )
+        prev_start = start
+
+    return aligned_words
+
+
 def main() -> None:
     update_status("downloading", 15, "Loading manifest & generating cinema LUTs...")
     generate_cube_luts()
@@ -303,13 +410,13 @@ def main() -> None:
         except Exception as exc:
             print(f"[warn] Could not fetch video asset for {sc_id} ({key}): {exc}")
 
-    # 1. TTS Synthesis (Kokoro Hindi OR Open-Source Kannada)
+    # 1. TTS Synthesis (Kokoro Hindi, Kokoro English, OR Open-Source Kannada)
     update_status("tts", 32, f"Synthesizing voice ({settings['voiceProfile']})...")
     script_text = manifest["voice"]["fullScript"]
-    speed = float(manifest["voice"].get("speakingSpeed", 1.08))
+    speed = float(manifest["voice"].get("speakingSpeed", 1.05))
     voice_path = ROOT / "voice.wav"
 
-    if settings["voiceProfile"] == "hindi_kokoro":
+    if settings["voiceProfile"] in ("hindi_kokoro", "english_kokoro"):
         from kokoro_onnx import Kokoro
 
         model_path = ensure_file(
@@ -321,12 +428,22 @@ def main() -> None:
             CACHE / "voices-v1.0.bin",
         )
         kokoro = Kokoro(str(model_path), str(voices_path))
-        samples, sr = kokoro.create(
-            script_text,
-            voice=settings.get("kokoroHindiVoice", "hm_omega"),
-            speed=speed,
-            lang="hi",
-        )
+        if settings["voiceProfile"] == "english_kokoro":
+            eng_voice = str(settings.get("kokoroEnglishVoice") or "am_adam")
+            kokoro_lang = "en-gb" if eng_voice.startswith("b") else "en-us"
+            samples, sr = kokoro.create(
+                script_text,
+                voice=eng_voice,
+                speed=speed,
+                lang=kokoro_lang,
+            )
+        else:
+            samples, sr = kokoro.create(
+                script_text,
+                voice=settings.get("kokoroHindiVoice", "hm_omega"),
+                speed=speed,
+                lang="hi",
+            )
         sf.write(str(voice_path), samples, sr)
     else:
         import torch
@@ -357,17 +474,34 @@ def main() -> None:
     voice_info = sf.info(str(voice_path))
     voice_duration = float(voice_info.duration)
 
-    # 2. Word-level timestamps via faster-whisper
-    update_status("captions", 50, "Aligning word-level karaoke captions...")
+    # 2. Word-level timestamps via faster-whisper + ground-truth script alignment
+    update_status("captions", 50, "Aligning word-level cinematic captions...")
     whisper = WhisperModel("base", device="cpu", compute_type="int8")
-    lang_code = "kn" if settings["voiceProfile"] == "kannada_indic" else "hi"
-    segments, _ = whisper.transcribe(str(voice_path), word_timestamps=True, language=lang_code)
-    words = [
-        {"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3)}
+    vp = settings["voiceProfile"]
+    if vp == "kannada_indic":
+        lang_code = "kn"
+        script_anchor = "ಇದು ಕನ್ನಡ ಲಿಪಿಯ ಸ್ಕ್ರಿಪ್ಟ್ ಆಗಿದೆ. "
+    elif vp == "english_kokoro":
+        lang_code = "en"
+        script_anchor = "This is a cinematic English narration script. "
+    else:
+        lang_code = "hi"
+        script_anchor = "यह हिंदी देवनागरी लिपि में स्क्रिप्ट है। "
+    segments, _ = whisper.transcribe(
+        str(voice_path),
+        word_timestamps=True,
+        language=lang_code,
+        task="transcribe",
+        initial_prompt=(script_anchor + script_text[:240]).strip(),
+        condition_on_previous_text=False,
+    )
+    whisper_words = [
+        {"word": w.word.strip(), "start": round(float(w.start), 3), "end": round(float(w.end), 3)}
         for seg in segments
         for w in (seg.words or [])
         if w.word.strip()
     ]
+    words = align_script_words_to_audio(script_text, whisper_words, voice_duration)
 
     # 3. Audio & Beat Grid Sync
     update_status("beat_sync", 64, "Detecting beat grid & snapping scene cuts...")

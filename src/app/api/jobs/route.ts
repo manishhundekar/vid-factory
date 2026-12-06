@@ -135,7 +135,8 @@ async function hydrateLocalProjectItem(jobId: string): Promise<ProjectHistoryIte
         describeVoiceProfile(
           manifest?.settings?.voiceProfile || "hindi_kokoro",
           manifest?.settings?.kokoroHindiVoice,
-          manifest?.settings?.kannadaEngine
+          manifest?.settings?.kannadaEngine,
+          manifest?.settings?.kokoroEnglishVoice
         ),
       videoEngine:
         manifest?.usage?.videoEngineUsed ||
@@ -248,7 +249,8 @@ async function hydrateProjectItem(
       ? describeVoiceProfile(
           manifest.settings.voiceProfile,
           manifest.settings.kokoroHindiVoice,
-          manifest.settings.kannadaEngine
+          manifest.settings.kannadaEngine,
+          manifest.settings.kokoroEnglishVoice
         )
       : describeVoiceProfile(indexed?.voiceProfile || "hindi_kokoro"));
 

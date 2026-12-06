@@ -5,7 +5,9 @@ import { execSync } from "node:child_process";
 const ROOT = process.cwd();
 const props = JSON.parse(fs.readFileSync(path.join(ROOT, "render_props.json"), "utf-8"));
 const { durationSec, fps, manifest, words, beats, localAssets } = props;
-const cin = manifest.settings.cinematic;
+const cin = manifest.settings.cinematic || {};
+const productionMode = manifest.productionMode || "cinematic_world";
+const captionStyle = cin.captionStyle || "cinematic_subtitle";
 
 const projDir = path.join(ROOT, "hf_project");
 fs.rmSync(projDir, { recursive: true, force: true });
@@ -56,9 +58,10 @@ let prevSceneEnd = 0;
 const normalizedScenes = manifest.scenes.map((sc, idx) => {
   const start = Math.max(prevSceneEnd, Number((sc.startSec ?? idx * 4).toFixed(3)));
   const rawEnd = Number((sc.endSec ?? start + sc.targetDurationSec).toFixed(3));
-  const end = idx === manifest.scenes.length - 1
-    ? Math.max(start + 0.5, Number(durationSec))
-    : Math.max(start + 0.5, rawEnd);
+  const end =
+    idx === manifest.scenes.length - 1
+      ? Math.max(start + 0.5, Number(durationSec))
+      : Math.max(start + 0.5, rawEnd);
   prevSceneEnd = end;
   return { ...sc, start, end, dur: Number((end - start).toFixed(3)) };
 });
@@ -68,24 +71,46 @@ const totalScenes = normalizedScenes.length;
 const scenesHtml = normalizedScenes
   .map((sc, idx) => {
     const media = sceneMediaMap[sc.id];
+    const move = sc.cameraMove || "dolly_in";
+
     const bgHtml = media
       ? media.type === "video"
-        ? `<video class="bg-media" src="${media.src}" muted playsinline></video>`
-        : `<img class="bg-media kenburns-img" data-move="${sc.cameraMove || "dolly_in"}" data-sstart="${sc.start}" data-sdur="${sc.dur}" src="${media.src}" />`
+        ? `<video class="bg-media cinema-cam" data-kind="video" data-move="${escapeHtml(
+            move
+          )}" data-sstart="${sc.start}" data-sdur="${sc.dur}" src="${media.src}" muted playsinline></video>`
+        : `<img class="bg-media cinema-cam" data-kind="image" data-move="${escapeHtml(
+            move
+          )}" data-sstart="${sc.start}" data-sdur="${sc.dur}" src="${media.src}" />`
       : `<div class="bg-procedural bg-variant-${idx % 3}"></div>`;
 
-    const isCardScene =
-      !media ||
-      sc.visualType === "stat_chart" ||
-      sc.visualType === "hook_card" ||
-      sc.visualType === "news_cutout";
+    // Resolve overlay mode: Clean Cinema is pure full-bleed with zero boxes or HUD badges
+    let overlayMode = sc.overlayMode;
+    if (!overlayMode) {
+      if (
+        !media ||
+        sc.visualType === "stat_chart" ||
+        sc.visualType === "hook_card" ||
+        sc.visualType === "news_cutout"
+      ) {
+        overlayMode = "card";
+      } else if (productionMode === "real_news") {
+        overlayMode = "lower_third";
+      } else {
+        overlayMode = "clean_cinema";
+      }
+    }
+    if (!media) overlayMode = "card";
 
     const chartHtml =
       sc.visualType === "stat_chart" && Array.isArray(sc.chartData)
         ? `<div class="chart-box">${sc.chartData
             .map((d) => {
               const w = Math.max(12, Math.min(100, Number(d.value) || 50));
-              return `<div class="bar-row"><span>${escapeHtml(d.label)}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><b>${escapeHtml(d.value)}</b></div>`;
+              return `<div class="bar-row"><span>${escapeHtml(
+                d.label
+              )}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><b>${escapeHtml(
+                d.value
+              )}</b></div>`;
             })
             .join("")}</div>`
         : "";
@@ -95,21 +120,23 @@ const scenesHtml = normalizedScenes
       : "";
 
     const speakerHtml =
-      sc.sceneRole === "character_talking" || sc.speakerName
+      sc.speakerName && overlayMode !== "clean_cinema"
         ? `<div class="speaker-tag"><span class="speaker-dot"></span>${escapeHtml(
-            sc.speakerName || "ON CAMERA"
+            sc.speakerName
           )}</div>`
         : "";
 
-    const stageHtml = isCardScene
-      ? `<div class="card-stage">
+    let stageHtml = "";
+    if (overlayMode === "card") {
+      stageHtml = `<div class="card-stage">
           <div class="accent-bar"></div>
           ${speakerHtml}
           <h1 class="headline">${escapeHtml(sc.headline)}</h1>
           ${sc.subtext ? `<p class="subtext">${escapeHtml(sc.subtext)}</p>` : ""}
           ${chartHtml}
-        </div>`
-      : `<div class="lower-third">
+        </div>`;
+    } else if (overlayMode === "lower_third") {
+      stageHtml = `<div class="lower-third">
           ${speakerHtml}
           <h2 class="lt-headline">${escapeHtml(sc.headline)}</h2>
           ${
@@ -120,24 +147,42 @@ const scenesHtml = normalizedScenes
               : ""
           }
         </div>`;
+    }
+
+    const hudHtml =
+      overlayMode === "clean_cinema"
+        ? creditHtml
+          ? `<div class="hud-top hud-right-only">${creditHtml}</div>`
+          : ""
+        : `<div class="hud-top">
+            <span class="scene-idx">${String(idx + 1).padStart(2, "0")} / ${String(
+            totalScenes
+          ).padStart(2, "0")}</span>
+            ${creditHtml}
+          </div>`;
+
+    const scrimClass =
+      overlayMode === "card"
+        ? "cinema-scrim"
+        : overlayMode === "clean_cinema"
+        ? "cinema-vignette"
+        : "cinema-scrim-light";
 
     return `
     <section id="sc_${idx}" class="clip scene" data-start="${sc.start}" data-duration="${sc.dur}" data-end="${sc.end}" data-track-index="1">
       ${bgHtml}
-      <div class="${isCardScene ? "cinema-scrim" : "cinema-scrim-light"}"></div>
-      <div class="hud-top">
-        <span class="scene-idx">${String(idx + 1).padStart(2, "0")} / ${String(totalScenes).padStart(2, "0")}</span>
-        ${creditHtml}
-      </div>
+      <div class="${scrimClass}"></div>
+      ${hudHtml}
       ${stageHtml}
     </section>`;
   })
   .join("\n");
 
-// Build strictly non-overlapping 3-word karaoke chunks on Track 2
+// Build strictly non-overlapping subtitle chunks on Track 2
+const chunkSize = captionStyle === "cinematic_subtitle" ? 5 : 3;
 const rawChunks = [];
-for (let i = 0; i < words.length; i += 3) {
-  const chunk = words.slice(i, i + 3);
+for (let i = 0; i < words.length; i += chunkSize) {
+  const chunk = words.slice(i, i + chunkSize);
   if (chunk.length === 0) continue;
   rawChunks.push({
     start: Number(chunk[0].start),
@@ -150,10 +195,13 @@ const wordChunks = [];
 let prevCapEnd = 0;
 for (let i = 0; i < rawChunks.length; i++) {
   const c = rawChunks[i];
-  const nextStart = i + 1 < rawChunks.length ? rawChunks[i + 1].start : Number(durationSec);
+  const nextStart =
+    i + 1 < rawChunks.length ? rawChunks[i + 1].start : Number(durationSec);
   const start = Number(Math.max(prevCapEnd + 0.005, c.start).toFixed(3));
   const maxEnd = nextStart > start + 0.08 ? nextStart - 0.005 : start + 0.08;
-  const end = Number(Math.min(Math.max(start + 0.08, c.end + 0.06), maxEnd).toFixed(3));
+  const end = Number(
+    Math.min(Math.max(start + 0.08, c.end + 0.06), maxEnd).toFixed(3)
+  );
   const duration = Number(Math.max(0.08, end - start).toFixed(3));
   prevCapEnd = end;
   wordChunks.push({ start, end, duration, words: c.words });
@@ -162,8 +210,19 @@ for (let i = 0; i < rawChunks.length; i++) {
 const captionsHtml = wordChunks
   .map(
     (c) => `
-    <div class="clip caption-burst" data-start="${c.start}" data-end="${c.end}" data-duration="${c.duration}" data-track-index="2">
-      ${c.words.map((w) => `<span class="cap-word" data-wstart="${w.start}" data-wend="${w.end}">${escapeHtml(w.word)}</span>`).join(" ")}
+    <div class="clip caption-burst cap-style-${escapeHtml(
+      captionStyle
+    )}" data-start="${c.start}" data-end="${c.end}" data-duration="${
+      c.duration
+    }" data-track-index="2">
+      ${c.words
+        .map(
+          (w) =>
+            `<span class="cap-word" data-wstart="${w.start}" data-wend="${w.end}">${escapeHtml(
+              w.word
+            )}</span>`
+        )
+        .join(" ")}
     </div>`
   )
   .join("\n");
@@ -174,7 +233,7 @@ const html = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;900&family=Noto+Sans+Devanagari:wght@700;900&family=Noto+Sans+Kannada:wght@700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;900&family=Noto+Sans+Devanagari:wght@600;700;900&family=Noto+Sans+Kannada:wght@600;700;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -190,8 +249,9 @@ const html = `<!DOCTYPE html>
       overflow: hidden;
     }
     .bg-media {
-      position: absolute; inset: -40px; width: 1160px; height: 2000px;
-      object-fit: cover; filter: contrast(1.08) saturate(1.06);
+      position: absolute; inset: -60px; width: 1200px; height: 2040px;
+      object-fit: cover; filter: contrast(1.06) saturate(1.05);
+      will-change: transform;
     }
     .bg-procedural {
       position: absolute; inset: 0;
@@ -214,18 +274,25 @@ const html = `<!DOCTYPE html>
     }
     .cinema-scrim-light {
       position: absolute; inset: 0;
-      background: linear-gradient(180deg, rgba(4,6,12,0.58) 0%, rgba(4,6,12,0.02) 22%, rgba(4,6,12,0.04) 58%, rgba(4,6,12,0.86) 100%);
+      background: linear-gradient(180deg, rgba(4,6,12,0.52) 0%, rgba(4,6,12,0.02) 22%, rgba(4,6,12,0.04) 58%, rgba(4,6,12,0.84) 100%);
+    }
+    .cinema-vignette {
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(circle at 50% 44%, transparent 56%, rgba(0,0,0,0.46) 100%),
+        linear-gradient(180deg, rgba(0,0,0,0.28) 0%, transparent 16%, transparent 72%, rgba(0,0,0,0.72) 100%);
     }
     .letterbox-top, .letterbox-bot {
-      position: absolute; left: 0; right: 0; height: 72px; background: #000; z-index: 40;
+      position: absolute; left: 0; right: 0; height: 68px; background: #000; z-index: 40;
     }
     .letterbox-top { top: 0; } .letterbox-bot { bottom: 0; }
     .hud-top {
-      position: absolute; top: 126px; left: 64px; right: 64px; z-index: 18;
+      position: absolute; top: 118px; left: 64px; right: 64px; z-index: 18;
       display: flex; justify-content: space-between; align-items: center; gap: 20px;
     }
+    .hud-right-only { justify-content: flex-end; }
     .scene-idx {
-      font-size: 26px; font-weight: 900; letter-spacing: 0.08em;
+      font-size: 24px; font-weight: 900; letter-spacing: 0.08em;
       color: rgba(251,191,36,0.92);
       background: rgba(6, 9, 16, 0.56);
       border: 1px solid rgba(255,255,255,0.12);
@@ -233,11 +300,11 @@ const html = `<!DOCTYPE html>
     }
     .media-credit {
       max-width: 680px;
-      font-size: 23px; font-weight: 700; letter-spacing: 0.02em;
+      font-size: 22px; font-weight: 700; letter-spacing: 0.02em;
       color: #f1f5f9;
-      background: rgba(6, 9, 16, 0.74);
-      border: 1px solid rgba(255,255,255,0.18);
-      padding: 8px 18px; border-radius: 10px;
+      background: rgba(6, 9, 16, 0.68);
+      border: 1px solid rgba(255,255,255,0.15);
+      padding: 7px 16px; border-radius: 8px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .card-stage {
@@ -252,7 +319,7 @@ const html = `<!DOCTYPE html>
       padding: 24px 30px;
       border-left: 8px solid #f59e0b;
       border-radius: 0 18px 18px 0;
-      background: linear-gradient(90deg, rgba(6, 9, 18, 0.86) 0%, rgba(6, 9, 18, 0.58) 100%);
+      background: linear-gradient(90deg, rgba(6, 9, 18, 0.86) 0%, rgba(6, 9, 18, 0.56) 100%);
       box-shadow: 0 18px 50px rgba(0,0,0,0.45);
     }
     .speaker-tag {
@@ -286,14 +353,26 @@ const html = `<!DOCTYPE html>
     .bar-row { display: grid; grid-template-columns: 220px 1fr 110px; align-items: center; gap: 16px; font-size: 28px; font-weight: 700; }
     .bar-track { height: 26px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #fbbf24); border-radius: 999px; }
+
+    /* Subtitles */
     .caption-burst {
-      position: absolute; left: 70px; right: 70px; bottom: 260px; z-index: 30;
-      text-align: center; font-size: 56px; font-weight: 900; line-height: 1.3;
+      position: absolute; left: 74px; right: 74px; bottom: 255px; z-index: 30;
+      text-align: center;
+    }
+    .cap-style-karaoke_pop, .cap-style-bold_impact {
+      font-size: 56px; font-weight: 900; line-height: 1.3;
       text-shadow: 0 6px 24px rgba(0,0,0,0.95), 0 0 4px #000;
     }
-    .cap-word {
+    .cap-style-karaoke_pop .cap-word, .cap-style-bold_impact .cap-word {
       display: inline-block; padding: 4px 12px; border-radius: 14px;
       background: rgba(10, 14, 26, 0.78); color: #ffffff;
+    }
+    .cap-style-cinematic_subtitle {
+      font-size: 46px; font-weight: 700; line-height: 1.38; letter-spacing: 0.01em;
+      text-shadow: 0 4px 16px rgba(0,0,0,0.98), 0 1px 4px rgba(0,0,0,0.98);
+    }
+    .cap-style-cinematic_subtitle .cap-word {
+      display: inline-block; padding: 2px 5px; background: transparent; color: rgba(255,255,255,0.92);
     }
   </style>
 </head>
@@ -308,13 +387,56 @@ const html = `<!DOCTYPE html>
     const beats = ${JSON.stringify(beats)};
     const shakeAmt = ${Number(cin.beatShakeIntensity || 70) / 100};
     const totalDur = ${Number(durationSec)};
+    const capStyle = ${JSON.stringify(captionStyle)};
+
+    function computeCameraTransform(move, p, t, isVideo) {
+      const m = (move || 'dolly_in').toLowerCase();
+      // Subtle stabilization multiplier for native video clips so motion feels organic, never seasick
+      const k = isVideo ? 0.35 : 1.0;
+      if (m === 'static_lock') {
+        return 'scale(1.01)';
+      }
+      if (m === 'dolly_out') {
+        const sc = 1.02 + (1 - p) * 0.13 * k;
+        return 'scale(' + sc.toFixed(4) + ')';
+      }
+      if (m === 'pan_left') {
+        const sc = 1.06 + 0.06 * k;
+        const tx = (36 - p * 72) * k;
+        return 'translate3d(' + tx.toFixed(1) + 'px, 0, 0) scale(' + sc.toFixed(4) + ')';
+      }
+      if (m === 'pan_right') {
+        const sc = 1.06 + 0.06 * k;
+        const tx = (-36 + p * 72) * k;
+        return 'translate3d(' + tx.toFixed(1) + 'px, 0, 0) scale(' + sc.toFixed(4) + ')';
+      }
+      if (m === 'handheld_push') {
+        const sc = 1.03 + p * 0.10 * k;
+        const dx = Math.sin(t * 2.1) * 9 * k;
+        const dy = Math.cos(t * 1.5) * 6 * k;
+        return 'translate3d(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px, 0) scale(' + sc.toFixed(4) + ')';
+      }
+      if (m === 'whip_zoom') {
+        const sc = p < 0.18
+          ? 1.02 + (0.20 * (1 - p / 0.18)) * k
+          : 1.02 + ((p - 0.18) * 0.09) * k;
+        return 'scale(' + sc.toFixed(4) + ')';
+      }
+      // Default: smooth cinema dolly_in
+      const sc = 1.02 + p * 0.13 * k;
+      return 'scale(' + sc.toFixed(4) + ')';
+    }
 
     function applyFrameAt(t) {
-      document.querySelectorAll('.kenburns-img').forEach(img => {
-        const s = Number(img.dataset.sstart), d = Math.max(0.5, Number(img.dataset.sdur));
+      document.querySelectorAll('.cinema-cam').forEach(el => {
+        const s = Number(el.dataset.sstart), d = Math.max(0.5, Number(el.dataset.sdur));
         const p = Math.max(0, Math.min(1, (t - s) / d));
-        const sc = 1.02 + p * 0.11;
-        img.style.transform = 'scale(' + sc.toFixed(4) + ')';
+        el.style.transform = computeCameraTransform(
+          el.dataset.move,
+          p,
+          t,
+          el.dataset.kind === 'video'
+        );
       });
 
       const nearest = beats.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, 999);
@@ -326,7 +448,12 @@ const html = `<!DOCTYPE html>
 
       document.querySelectorAll('.cap-word').forEach(el => {
         const ws = Number(el.dataset.wstart), we = Number(el.dataset.wend);
-        if (t >= ws && t <= we) {
+        const active = t >= ws && t <= we;
+        if (capStyle === 'cinematic_subtitle') {
+          el.style.background = 'transparent';
+          el.style.color = active ? '#fbbf24' : 'rgba(255,255,255,0.92)';
+          el.style.transform = active ? 'scale(1.04)' : 'scale(1)';
+        } else if (active) {
           el.style.background = '#f59e0b';
           el.style.color = '#05070e';
           el.style.transform = 'scale(1.08)';
@@ -338,7 +465,6 @@ const html = `<!DOCTYPE html>
       });
     }
 
-    // Register a real paused GSAP timeline as required by HyperFrames getTimeline('reel-comp').duration()
     window.__timelines = window.__timelines || {};
     const driver = { t: 0 };
     const tl = gsap.timeline({ paused: true });
@@ -349,11 +475,14 @@ const html = `<!DOCTYPE html>
       onUpdate: () => applyFrameAt(driver.t),
     }, 0);
 
-    document.querySelectorAll('.scene').forEach((sc) => {
+    document.querySelectorAll('.scene').forEach((sc, idx) => {
       const s = Number(sc.dataset.start);
+      if (idx > 0) {
+        tl.fromTo(sc, { opacity: 0.12 }, { opacity: 1, duration: 0.35, ease: 'power2.out' }, s);
+      }
       const card = sc.querySelector('.card-stage, .lower-third');
       if (card) {
-        tl.fromTo(card, { y: 36, opacity: 0.15 }, { y: 0, opacity: 1, duration: 0.32, ease: 'power3.out' }, s);
+        tl.fromTo(card, { y: 36, opacity: 0.15 }, { y: 0, opacity: 1, duration: 0.34, ease: 'power3.out' }, s);
       }
     });
 

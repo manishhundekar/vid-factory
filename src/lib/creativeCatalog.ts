@@ -129,12 +129,33 @@ export const CharacterProfileSchema = z.object({
 
 export type CharacterProfile = z.infer<typeof CharacterProfileSchema>;
 
+export type ProductionMode =
+  | "cinematic_world"
+  | "real_news"
+  | "character_film";
+
 export const DEFAULT_CHARACTERS: CharacterProfile[] = [
+  {
+    id: "char_kabir_cinema",
+    name: "Kabir",
+    style: "Photorealistic Cinema",
+    dna: "32-year-old South Asian man, sharp jawline, light stubble, tousled dark brown hair, weathered dark navy waxed canvas jacket over heather grey crewneck, warm amber rim-light, 85mm anamorphic film look, identical face and wardrobe in every shot",
+    voiceHint: "Hindi Deep Cinema (hm_omega)",
+    accentColor: "#d97706",
+  },
+  {
+    id: "char_ananya_cinema",
+    name: "Ananya",
+    style: "Photorealistic Cinema",
+    dna: "27-year-old Indian woman, expressive dark brown eyes, shoulder-length wavy black hair tucked behind one ear, burnt-sienna linen trench coat over matte black turtleneck, tiny gold hoop earrings, 50mm anamorphic cinema depth of field, identical face and wardrobe in every shot",
+    voiceHint: "Hindi Crisp (hf_alpha)",
+    accentColor: "#be123c",
+  },
   {
     id: "char_aarav",
     name: "Aarav",
     style: "Realistic Human",
-    dna: "28-year-old Indian man, natural warm skin texture, neatly trimmed short beard, olive utility jacket over charcoal crew-neck t-shirt, confident expressive eyes, 50mm DSLR realism",
+    dna: "28-year-old Indian investigative host, natural skin texture, neatly trimmed short beard, olive utility overshirt over charcoal crew-neck t-shirt, steel wristwatch, confident eye contact, 50mm DSLR documentary lighting, identical face and wardrobe in every shot",
     voiceHint: "Hindi Anchor (hm_omega)",
     accentColor: "#0e7490",
   },
@@ -142,17 +163,17 @@ export const DEFAULT_CHARACTERS: CharacterProfile[] = [
     id: "char_chintu",
     name: "Chintu",
     style: "3D Cartoon",
-    dna: "10-year-old Indian 3D cartoon boy, messy curly black hair, round dark-rimmed glasses, bright saffron hoodie, big expressive Pixar-style eyes, blue sneakers",
+    dna: "10-year-old Indian 3D animated boy (Pixar/Blender look), messy curly black hair, round dark-rimmed glasses, bright saffron-orange zip hoodie with white drawstrings, denim shorts, blue sneakers, big expressive brown eyes, identical proportions and outfit in every shot",
     voiceHint: "Hindi Expressive (hf_beta)",
-    accentColor: "#d97706",
+    accentColor: "#ea580c",
   },
   {
     id: "char_meera",
     name: "Meera",
     style: "2D Cartoon / Anime",
-    dna: "Young Indian woman in crisp 2D cel-shaded anime style, high ponytail, teal denim jacket, expressive manga eyes, yellow backpack, clean bold ink linework",
+    dna: "22-year-old Indian woman in crisp 2D cel-shaded anime style, high black ponytail with red hair tie, teal denim jacket over white tee, mustard-yellow backpack, bold clean ink outlines, identical anime face and outfit in every shot",
     voiceHint: "Hindi Crisp (hf_alpha)",
-    accentColor: "#be123c",
+    accentColor: "#4338ca",
   },
 ];
 
@@ -162,19 +183,40 @@ export function getStylePreset(id?: string): StylePresetOption {
   );
 }
 
+export function buildMasterCharacterSheet(
+  characters: CharacterProfile[]
+): string {
+  if (!characters || characters.length === 0) return "";
+  return [
+    "=== LOCKED CHARACTER CONSISTENCY SHEET (KEEP IDENTICAL ACROSS EVERY SHOT) ===",
+    ...characters.map(
+      (c, i) =>
+        `[CAST ${i + 1}: ${c.name} | ${c.style}] ${c.dna}`
+    ),
+    "============================================================================",
+  ].join("\n");
+}
+
 export function injectCharacterDnaIntoPrompt(
   basePrompt: string,
   characterIds: string[] | undefined,
   characters: CharacterProfile[]
 ): string {
-  if (!characterIds || characterIds.length === 0) return basePrompt;
+  const cleanBase = (basePrompt || "").trim();
+  if (!characterIds || characterIds.length === 0) return cleanBase;
   const matched = characters.filter((c) => characterIds.includes(c.id));
-  if (matched.length === 0) return basePrompt;
-  const castBlock = matched
-    .map((c) => `Character ${c.name} (${c.style}): ${c.dna}`)
-    .join("; ");
-  if (basePrompt.toLowerCase().includes(matched[0].name.toLowerCase()) && basePrompt.length > 180) {
-    return basePrompt;
-  }
-  return `${basePrompt}. Consistent Cast Lock — ${castBlock}`;
+  if (matched.length === 0) return cleanBase;
+
+  const missingLocks = matched.filter((c) => {
+    const dnaFingerprint = c.dna.slice(0, 32).toLowerCase();
+    return !cleanBase.toLowerCase().includes(dnaFingerprint);
+  });
+
+  if (missingLocks.length === 0) return cleanBase;
+
+  const castBlock = missingLocks
+    .map((c) => `[CHARACTER LOCK: ${c.name} (${c.style}) — ${c.dna}]`)
+    .join(" ");
+
+  return cleanBase ? `${cleanBase}\n${castBlock}` : castBlock;
 }

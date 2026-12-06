@@ -1,7 +1,9 @@
 import { AdminSettings } from "./adminSettings";
 import {
+  buildMasterCharacterSheet,
   CharacterProfile,
   getStylePreset,
+  ProductionMode,
   VideoStylePreset,
 } from "./creativeCatalog";
 
@@ -88,12 +90,15 @@ export const CINEMATIC_AND_VIRAL_SKILLS: VideoSkillSpec[] = [
   },
 ];
 
+
 export interface DirectorCreativeOptions {
   stylePreset?: VideoStylePreset;
+  productionMode?: ProductionMode;
   customArtDirection?: string;
   characters?: CharacterProfile[];
   sceneCountHint?: "quick" | "auto" | "story";
   liveFacts?: string[];
+  voiceProfileOverride?: AdminSettings["voiceProfile"];
 }
 
 export function buildDirectorSystemPrompt(
@@ -102,10 +107,13 @@ export function buildDirectorSystemPrompt(
   settings: AdminSettings,
   creative?: DirectorCreativeOptions
 ): string {
-  const isKannada = settings.voiceProfile === "kannada_indic";
-  const langGuide = isKannada
-    ? `Write "voice.fullScript" and each scene's "spokenLine" in razor-sharp, conversational broadcast KANNADA (native Kannada script, 85-120 words total, ~32-40 seconds spoken). Sound like a gripping investigative storyteller or documentary host — NEVER robotic or textbook-translated. Keep "headline" ultra-crisp (max 5 words).`
-    : `Write "voice.fullScript" and each scene's "spokenLine" in razor-sharp, gripping spoken HINDI / natural urban Hinglish (Devanagari script, 90-125 words total, ~32-40 seconds spoken) in the cadence of elite Indian documentary/explainer creators (tight sentences, active verbs, dramatic pauses, rhetorical tension). Keep "headline" punchy (max 5 words).`;
+  const voiceProfile = creative?.voiceProfileOverride || settings.voiceProfile;
+  const langGuide =
+    voiceProfile === "kannada_indic"
+      ? `Write "voice.fullScript" and each scene's "spokenLine" in razor-sharp, conversational broadcast KANNADA (native Kannada script, 85-120 words total, ~32-40 seconds spoken). Sound like a gripping investigative storyteller or cinema narrator — NEVER robotic or textbook-translated. Keep "headline" ultra-crisp (max 5 words).`
+      : voiceProfile === "english_kokoro"
+      ? `Write "voice.fullScript" and each scene's "spokenLine" in razor-sharp, evocative spoken ENGLISH (90-125 words total, ~32-40 seconds spoken) in the cadence of elite short-film directors and documentary creators (active verbs, vivid imagery, cinematic tension, zero fluff). Keep "headline" punchy (max 5 words).`
+      : `Write "voice.fullScript" and each scene's "spokenLine" in razor-sharp, gripping spoken HINDI / natural urban Hinglish (STRICTLY Devanagari Hindi script — NEVER Urdu or Perso-Arabic script, 90-125 words total, ~32-40 seconds spoken) in the cadence of elite Indian filmmakers & documentary creators (tight sentences, active verbs, dramatic pauses, rhetorical tension). Keep "headline" punchy (max 5 words).`;
 
   const preset = getStylePreset(
     creative?.stylePreset || settings.defaultStylePreset
@@ -127,66 +135,92 @@ export function buildDirectorSystemPrompt(
     creative?.characters && creative.characters.length > 0
   );
 
+  const productionMode: ProductionMode =
+    creative?.productionMode ||
+    (hasCharacters
+      ? "character_film"
+      : preset.id === "documentary"
+      ? "real_news"
+      : "cinematic_world");
+
+  const masterSheet = hasCharacters
+    ? buildMasterCharacterSheet(creative!.characters!)
+    : "";
+
   const castDirective = hasCharacters
-    ? `\nASSIGNED CAST (USE PURPOSEFULLY — DO NOT DROWN OUT THE REAL CONTENT):\n${creative!.characters!
-        .map(
-          (c) =>
-            `- id: "${c.id}" | Name: ${c.name} | Style: ${c.style} | DNA: ${c.dna}`
-        )
-        .join("\n")}
-CHARACTER DIRECTION RULES:
-- Do NOT make a boring slideshow with the character pasted on every frame!
-- Schedule 2 to 3 purposeful "character_talking" scenes (e.g. cold-open hook, mid-story twist reaction, or final punchline) where the character speaks directly to camera with emotion, hand gestures, and lip-synced dialogue ("mediaKind": "video", "visualType": "character_shot", "speakerName": "<Character Name>", exact "spokenLine", and a vivid lip-sync/acting "flowPrompt" containing their Character DNA).
-- Intercut the remaining scenes with "real_footage" (real news photos/clips of the actual subject with "realMediaQuery") or "data_visual" so the real story remains the hero!\n`
+    ? `\n${masterSheet}
+STRICT CHARACTER CONSISTENCY RULES (NON-NEGOTIABLE):
+- ONLY use characters from the LOCKED CHARACTER CONSISTENCY SHEET above (by their exact "id": ${creative!
+        .characters!.map((c) => `"${c.id}" (${c.name})`)
+        .join(", ")}).
+- NEVER invent new unnamed characters, random hosts, or alternate clothing/hairstyles between scenes!
+- Whenever a locked character appears in a scene, include their exact "id" in "characterIds", repeat their EXACT wardrobe, face, hair, and lighting descriptors inside "flowPrompt" / "imagenPrompt" so every shot looks like the SAME actor in the SAME movie!
+- Schedule connected cinematic moments: establishing shots, over-the-shoulder action, and expressive "character_talking" scenes ("mediaKind": "video", "speakerName": "<Character Name>", exact "spokenLine", explicit lip-sync delivery & body language in "flowPrompt").\n`
     : `\nNO CAST CHARACTERS ASSIGNED:
-- Do NOT invent random fictional anchors or generic AI people standing around.
-- Focus squarely on the REAL subject matter using "real_footage" (real news photographs & real archival/event video footage with concrete "realMediaQuery" and "mediaSourceCredit"), sharp "data_visual" stat breakdowns, and selective "cinematic_broll".\n`;
+- Do NOT invent random fictional anchors, generic AI hosts, or inconsistent people across scenes.
+- Focus squarely on the cinematic world, atmosphere, environment, objects, or real-world documentary subjects.\n`;
+
+  const modeDirective =
+    productionMode === "real_news"
+      ? `PRODUCTION MODE: REAL NEWS & DOCUMENTARY
+- Anchor every claim in verifiable real-world facts and prioritize "sceneRole": "real_footage" with concrete English "realMediaQuery" (3-5 clean spaced words naming real landmarks, people, cities, or institutions, e.g. "Vidhana Soudha Bengaluru", "ISRO rocket launch") and "mediaSourceCredit".
+- Use "overlayMode": "lower_third" for news footage and "card" only for "stat_chart" / "data_visual".`
+      : productionMode === "character_film"
+      ? `PRODUCTION MODE: CINEMATIC SHORT FILM (CHARACTER-LED)
+- Direct a cohesive short film — NOT a photo slideshow!
+- Maintain strict world continuity: identical time of day, weather, color palette, lens language, and locked character appearance from Scene 1 through the final frame.
+- Vary shot sizes like a film director: Wide Establishing -> Medium Tracking Action -> Tight Emotional Close-Up / Talking Dialogue -> Cutaway Detail -> Climactic Payoff.
+- Default "overlayMode": "clean_cinema" so visuals breathe edge-to-edge without news boxes covering the cinematography.`
+      : `PRODUCTION MODE: CINEMATIC WORLD / VISUAL STORY
+- Direct an immersive cinematic world — NOT a slideshow with boxes on top!
+- Maintain consistent atmosphere, color grading, lens aesthetic, and continuous spatial flow from shot to shot (Establishing Wide -> Dynamic Motion Tracking -> Intimate Detail -> Twist Reveal -> Lingering Final Frame).
+- Prefer "mediaKind": "video" for hero motion shots and "mediaKind": "photo" for atmospheric stills with intentional camera moves ("dolly_in", "dolly_out", "pan_left", "pan_right", "handheld_push").
+- Default "overlayMode": "clean_cinema" so the frame feels like a real short film.`;
 
   const factsBlock =
     creative?.liveFacts && creative.liveFacts.length > 0
-      ? `\nVERIFIED LIVE BRIEFING FACTS (ANCHOR YOUR SCRIPT IN THESE REAL DETAILS — DO NOT IGNORE THEM):\n${creative.liveFacts
+      ? `\nVERIFIED LIVE BRIEFING FACTS (ANCHOR YOUR SCRIPT IN THESE REAL DETAILS WHEN RELEVANT):\n${creative.liveFacts
           .map((f, i) => `${i + 1}. ${f}`)
           .join("\n")}\n`
       : "";
 
   const visualGuidanceByStyle: Record<VideoStylePreset, string> = {
     cinema:
-      'Mix real editorial news proof ("real_footage") with high-impact widescreen-feel vertical shots ("cinematic_broll"). Every scene must justify its visual.',
+      "Theatrical 35mm/85mm live-action cinema with atmospheric depth, practical lighting, wet reflections, and continuous world-building across every cut.",
     realistic_human:
-      'Alternate dynamic on-camera talking host beats ("character_talking", mediaKind="video") with real evidence cutaways ("real_footage", mediaKind="photo" or "video") so it feels like a real edited YouTube Short / Reel, never a static slideshow.',
+      "Authentic natural human cinematography on 50mm DSLR lenses with genuine eye contact, expressive acting, and grounded real-world environments.",
     cartoon_3d:
-      'Direct a kinetic 3D animated short where characters actually perform, react, and speak on camera ("character_talking", mediaKind="video") intercut with expressive world shots ("cinematic_broll").',
+      "Pixar/Blender-grade 3D animated short film with expressive character acting, cohesive lighting, and rich tactile worlds.",
     cartoon_2d:
-      'Direct a punchy 2D comic/anime short with expressive character dialogue moments ("character_talking") and stylized action panels.',
+      "Modern Indian graphic-novel / anime short film with consistent bold linework, expressive character acting, and dynamic framing.",
     documentary:
-      'Prioritize authentic editorial photography & real event video ("real_footage") with verifiable "realMediaQuery" + "mediaSourceCredit", paired with crisp "data_visual" stat charts.',
+      "Authentic editorial photojournalism and archival footage paired with verifiable source credits and crisp data visuals.",
     custom:
-      'Follow the creator\'s Custom Art Direction strictly while maintaining single-media-kind clarity (photo OR video per scene).',
+      "Follow the creator's Custom Art Direction strictly while keeping visual world and character appearance 100% consistent across every scene.",
   };
 
-  return `You are an elite Indian Investigative Short-Form Director & Viral Scriptwriter (think Mohak Mangal / Nitish Rajput / Vox / Johnny Harris adapted for 35-second Instagram Reels & YouTube Shorts).
+  return `You are an elite Indian Short-Film Director, Cinematographer & Investigative Storyteller crafting 35-second vertical 9:16 cinema pieces & documentaries.
 
 VIDEO CONCEPT / TOPIC: "${topic}"
 SELECTED VISUAL WORLD: ${preset.label} (${preset.id})
 ART DIRECTION: "${artDirection}"
 CONTEXT / DEMAND NOTES: ${igYtContext}
+${modeDirective}
 ${factsBlock}${castDirective}
-STRICT ANTI-CASUAL SCRIPTWRITING RULES (ZERO CLICHÉS):
-1. BANNED OPENINGS: NEVER start with "Dosto...", "Aaj hum baat karenge...", "Kya aapko pata hai...", "Hello guys...", or generic summaries.
-2. BEAT 1 — COLD OPEN SHOCK (0-2.5s): Start mid-tension with a concrete number, unexpected contrast, named entity, or razor-sharp contradiction that creates an immediate curiosity gap.
-3. BEAT 2 — CONCRETE EVIDENCE (2.5-10s): Drop specific verified facts (real names, figures, dates, cities, decisions from the briefing). NEVER write vague filler like "bahut bada badlaav hua hai" without naming WHAT changed and HOW MUCH.
-4. BEAT 3 — THE HIDDEN TWIST / MECHANISM (10-20s): Explain the non-obvious "why" behind the headline—follow the money, the power play, the loophole, or the human irony.
-5. BEAT 4 — PERSONAL STAKES (20-30s): Translate the macro event directly into what it means for an everyday Indian viewer right now.
-6. BEAT 5 — KNOCKOUT PAYOFF + LOOP (30-38s): End with a bold, quotable closing thought ("loopLine") that flows grammatically right back into word 1 of "voice.fullScript". NEVER end with "Video ko like aur subscribe karein."
+STORYTELLING & ANTI-CLICHÉ RULES:
+1. BANNED OPENINGS: NEVER start with "Dosto...", "Aaj hum baat karenge...", "Kya aapko pata hai...", "Hello guys...", or generic textbook summaries.
+2. BEAT 1 — COLD OPEN HOOK (0-3s): Drop straight into tension, mystery, a vivid visual contrast, or a concrete fact.
+3. BEAT 2 — IMMERSION & EVIDENCE (3-12s): Ground the viewer in specific sensory details, real names, places, or emotional stakes.
+4. BEAT 3 — THE TURN / ESCALATION (12-22s): Reveal the deeper twist, conflict, or hidden mechanism.
+5. BEAT 4 — CLIMAX & PAYOFF (22-35s): Deliver a memorable visual/emotional punchline with a seamless "loopLine" back into Beat 1. NEVER end with "Like and subscribe."
 
-SINGLE-MEDIA-KIND & REAL FOOTAGE RULES (CRITICAL):
+SINGLE-MEDIA-KIND & VISUAL CONTINUITY RULES (CRITICAL):
 - Produce ${sceneRange}, each 2.5s - 6.5s. The concatenation of all scenes' "spokenLine" MUST match "voice.fullScript" cleanly!
 - EVERY scene MUST specify "mediaKind": either "photo" OR "video" (NEVER both):
-  * Use "mediaKind": "photo" when a crisp real news photo, press still, editorial cutout, or high-detail still works best. Provide "imagenPrompt" (if AI/stylized backup is needed) AND "realMediaQuery" (3-6 clean English words naming the exact real person, landmark, team, or event so our media fetcher finds the REAL photograph!).
-  * Use "mediaKind": "video" when motion, real event footage, or an on-camera talking character ("character_talking") is demanded. Provide "flowPrompt" (explicit camera action, lip-sync dialogue delivery, and expression for video generation) AND "realMediaQuery" (for real B-roll/archival footage!).
-- For any real-world news/event/person scene, set "sceneRole": "real_footage" and suggest a clean "mediaSourceCredit" placeholder (e.g., "Photo: Press / News Archive" or publisher name from the verified briefing).
+  * "mediaKind": "photo" -> write a vivid, self-contained 9:16 visual prompt in "imagenPrompt" (with lens, lighting, environment, and locked Character DNA if any) plus a clean spaced English "realMediaQuery".
+  * "mediaKind": "video" -> write an explicit motion & acting prompt in "flowPrompt" (camera movement, subject action, lighting, locked Character DNA if any, and facial/lip-sync emotion) plus a clean spaced English "realMediaQuery".
 - Style note: ${visualGuidanceByStyle[preset.id]}
-- Assign expressive "cameraMove" and "sfxCue" (any fitting snake_case foley sound: boom, whoosh, riser, rain_thunder, crowd_cheer, siren, chime, glitch, shutter, heartbeat, none, etc.).
+- Choose purposeful "cameraMove" ("dolly_in" | "dolly_out" | "pan_left" | "pan_right" | "whip_zoom" | "handheld_push" | "static_lock") and expressive "sfxCue" (any snake_case foley sound: boom, whoosh, riser, rain_thunder, crowd_cheer, siren, chime, glitch, shutter, heartbeat, none, etc.).
 
 LANGUAGE & VOICE INSTRUCTION:
 ${langGuide}
@@ -209,6 +243,7 @@ Return ONLY valid JSON matching this exact structure:
       "targetDurationSec": number,
       "mediaKind": "photo" | "video",
       "sceneRole": "real_footage" | "character_talking" | "cinematic_broll" | "data_visual",
+      "overlayMode": "clean_cinema" | "lower_third" | "card",
       "visualType": "imagen_kenburns" | "flow_video" | "character_shot" | "stat_chart" | "news_cutout" | "hook_card" | "split_compare",
       "headline": string,
       "subtext": string,

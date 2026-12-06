@@ -20,6 +20,7 @@ import {
   DEFAULT_CHARACTERS,
   getStylePreset,
   injectCharacterDnaIntoPrompt,
+  ProductionMode,
   VideoStylePreset,
 } from "@/lib/creativeCatalog";
 import {
@@ -68,6 +69,8 @@ export default function StudioPage() {
   const [modelSource, setModelSource] = useState("curated");
 
   // Creative State
+  const [productionMode, setProductionMode] =
+    useState<ProductionMode>("cinematic_world");
   const [stylePreset, setStylePreset] = useState<VideoStylePreset>("cinema");
   const [customArtDirection, setCustomArtDirection] = useState(
     getStylePreset("cinema").defaultDirective
@@ -102,6 +105,7 @@ export default function StudioPage() {
   const [r2Usage, setR2Usage] = useState<R2UsageClientSummary | null>(null);
   const [r2Configured, setR2Configured] = useState(false);
   const [localRenderEnabled, setLocalRenderEnabled] = useState(false);
+  const [serverSynced, setServerSynced] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(false);
 
   // Director / Audio / Render State
@@ -161,30 +165,76 @@ export default function StudioPage() {
     });
   }, []);
 
-  const loadProjectsHistory = useCallback(async (forceRefresh = false) => {
-    setLoadingProjects(true);
-    try {
-      const url = `/api/jobs?details=1${forceRefresh ? "&refresh=1" : ""}`;
-      const res = await fetch(url);
-      if (res.status === 401) {
-        setAuthed(false);
-        return;
-      }
-      if (res.ok) {
-        const data = await res.json();
-        setR2Configured(Boolean(data.r2Configured));
-        if (typeof data.localRenderEnabled === "boolean") {
-          setLocalRenderEnabled(data.localRenderEnabled);
+  const loadProjectsHistory = useCallback(
+    async (forceRefresh = false, showSyncToast = false) => {
+      setLoadingProjects(true);
+      try {
+        const url = `/api/jobs?details=1${forceRefresh ? "&refresh=1" : ""}`;
+        const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 401) {
+          setAuthed(false);
+          return;
         }
-        if (Array.isArray(data.projects)) setR2Projects(data.projects);
-        if (data.r2Usage) setR2Usage(data.r2Usage);
+        if (res.ok) {
+          const data = await res.json();
+          const hasRemoteOrLocalStore = Boolean(
+            data.r2Configured || data.localRenderEnabled
+          );
+          setR2Configured(Boolean(data.r2Configured));
+          if (typeof data.localRenderEnabled === "boolean") {
+            setLocalRenderEnabled(data.localRenderEnabled);
+          }
+          const serverProjects: ProjectHistoryItem[] = Array.isArray(
+            data.projects
+          )
+            ? data.projects
+            : [];
+          setR2Projects(serverProjects);
+          if (data.r2Usage) setR2Usage(data.r2Usage);
+
+          if (hasRemoteOrLocalStore) {
+            setServerSynced(true);
+            const serverIds = new Set(serverProjects.map((p) => p.jobId));
+            // Prune deleted projects from localStorage so cross-device deletions never resurrect
+            setLocalManifests((prev) => {
+              const pruned = prev.filter((m) => serverIds.has(m.jobId));
+              try {
+                localStorage.setItem(
+                  LOCAL_PROJECTS_STORAGE_KEY,
+                  JSON.stringify(pruned)
+                );
+              } catch {
+                // ignore
+              }
+              return pruned;
+            });
+            setManifest((curr) => {
+              if (curr && !serverIds.has(curr.jobId)) {
+                setImagenPreviews({});
+                setVideoPreviews({});
+                setRenderStatus(null);
+                return null;
+              }
+              return curr;
+            });
+          }
+
+          if (showSyncToast) {
+            showToast(
+              `Synced ${serverProjects.length} ${
+                serverProjects.length === 1 ? "project" : "projects"
+              } from storage.`
+            );
+          }
+        }
+      } catch {
+        // Non-blocking
+      } finally {
+        setLoadingProjects(false);
       }
-    } catch {
-      // Non-blocking
-    } finally {
-      setLoadingProjects(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   const loadTrends = useCallback(
     async (
@@ -257,6 +307,7 @@ export default function StudioPage() {
           timeWindow,
           viralAngle,
           stylePreset,
+          productionMode,
           customArtDirection,
           activeCastIds,
         })
@@ -277,6 +328,7 @@ export default function StudioPage() {
     timeWindow,
     viralAngle,
     stylePreset,
+    productionMode,
     customArtDirection,
     activeCastIds,
   ]);
@@ -343,6 +395,9 @@ export default function StudioPage() {
         setTopic(restoredManifest.topicTitle || "");
         if (restoredManifest.stylePreset) {
           setStylePreset(restoredManifest.stylePreset);
+        }
+        if (restoredManifest.productionMode) {
+          setProductionMode(restoredManifest.productionMode);
         }
         if (restoredManifest.customArtDirection) {
           setCustomArtDirection(restoredManifest.customArtDirection);
@@ -498,6 +553,7 @@ export default function StudioPage() {
         if (saved.timeWindow) setTimeWindow(saved.timeWindow);
         if (saved.viralAngle) setViralAngle(saved.viralAngle);
         if (saved.stylePreset) setStylePreset(saved.stylePreset);
+        if (saved.productionMode) setProductionMode(saved.productionMode);
         if (saved.customArtDirection) {
           setCustomArtDirection(saved.customArtDirection);
         }
@@ -560,7 +616,8 @@ export default function StudioPage() {
       }
     }
 
-    await loadProjectsHistory(false);
+    // Force fresh fetch on page load/refresh so projects deleted on another device disappear immediately
+    await loadProjectsHistory(true);
   }
 
   useEffect(() => {
@@ -594,8 +651,13 @@ export default function StudioPage() {
     return () => clearInterval(timer);
   }, [renderStatus, loadProjectsHistory]);
 
-  // Combined project list (R2 + any local-only projects)
+  // Authoritative project list: when R2 or LOCAL_RENDER is active, never resurrect deleted items from localStorage
   const allProjects = useMemo(() => {
+    if ((r2Configured || localRenderEnabled) && serverSynced) {
+      return [...r2Projects].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt)
+      );
+    }
     const r2Ids = new Set(r2Projects.map((p) => p.jobId));
     const localOnly = localManifests
       .filter((m) => !r2Ids.has(m.jobId))
@@ -610,7 +672,15 @@ export default function StudioPage() {
     return [...r2Projects, ...localOnly].sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
     );
-  }, [r2Projects, localManifests, manifest, renderStatus]);
+  }, [
+    r2Configured,
+    localRenderEnabled,
+    serverSynced,
+    r2Projects,
+    localManifests,
+    manifest,
+    renderStatus,
+  ]);
 
   // Live polling on Projects home page whenever any project is actively generating
   const hasActiveGeneratingProjects = useMemo(
@@ -665,6 +735,7 @@ export default function StudioPage() {
     setImagenPreviews({});
     setVideoPreviews({});
     setRenderStatus(null);
+    setProductionMode("cinematic_world");
     setStylePreset(targetPreset);
     setCustomArtDirection(getStylePreset(targetPreset).defaultDirective);
     setNewProjectModalOpen(false);
@@ -695,6 +766,65 @@ export default function StudioPage() {
         customArtDirection: meta.defaultDirective,
       });
     }
+  }
+
+  function handleUpdateSettings(patch: Partial<AdminSettings>) {
+    const nextSettings: AdminSettings = { ...settings, ...patch };
+    setSettings(nextSettings);
+    if (manifest) {
+      setManifest({
+        ...manifest,
+        settings: nextSettings,
+      });
+    }
+    // Persist engine / voice / language updates to server in background
+    void fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(nextSettings),
+    }).catch(() => {
+      // Non-blocking
+    });
+  }
+
+  async function handleCreateCharacter(input: {
+    name: string;
+    style: CharacterProfile["style"];
+    dna: string;
+  }) {
+    const palette = ["#0e7490", "#d97706", "#be123c", "#15803d", "#4338ca"];
+    const newChar: CharacterProfile = {
+      id: `char_${Date.now().toString(36)}`,
+      name: input.name,
+      style: input.style,
+      dna: input.dna,
+      voiceHint:
+        settings.voiceProfile === "english_kokoro"
+          ? `English (${settings.kokoroEnglishVoice || "am_adam"})`
+          : settings.voiceProfile === "kannada_indic"
+          ? "Kannada Indic"
+          : `Hindi (${settings.kokoroHindiVoice})`,
+      accentColor: palette[characters.length % palette.length],
+      createdAt: new Date().toISOString(),
+    };
+    const nextChars = [...characters, newChar];
+    setCharacters(nextChars);
+    setActiveCastIds((prev) => Array.from(new Set([...prev, newChar.id])));
+    try {
+      localStorage.setItem(CHARACTERS_STORAGE_KEY, JSON.stringify(nextChars));
+    } catch {
+      // ignore
+    }
+    try {
+      await fetch("/api/characters", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ characters: nextChars }),
+      });
+    } catch {
+      // ignore
+    }
+    showToast(`Pre-built character "${newChar.name}" saved & locked to cast.`);
   }
 
   function toggleCategory(catId: string) {
@@ -748,6 +878,8 @@ export default function StudioPage() {
           igAudioTitle,
           trackKey: customBgmKey || undefined,
           textModel: selectedTextModel,
+          voiceProfile: settings.voiceProfile,
+          productionMode,
           stylePreset,
           customArtDirection,
           characters: assignedCast,
@@ -761,6 +893,7 @@ export default function StudioPage() {
       setImagenPreviews({});
       setVideoPreviews({});
       upsertLocalManifest(data.manifest);
+      void loadProjectsHistory(true);
       showToast(
         data.liveFactsUsed > 0
           ? `Storyboard ready (${data.manifest.scenes.length} scenes · ${data.liveFactsUsed} live news facts verified via ${data.modelUsed}).`
@@ -1255,6 +1388,7 @@ export default function StudioPage() {
         : "",
     ].filter(Boolean);
     setSelectedHookNote(contextParts.join(". "));
+    setProductionMode("real_news");
     if (preset) {
       handleStylePresetChange(preset);
     }
@@ -1400,7 +1534,7 @@ export default function StudioPage() {
             r2Configured={r2Configured}
             loading={loadingProjects}
             activeJobId={manifest?.jobId}
-            onRefresh={(force) => void loadProjectsHistory(force)}
+            onRefresh={(force) => void loadProjectsHistory(force, true)}
             onOpenProject={(id) => void loadSavedJobFromR2(id)}
             onDeleteProject={handleDeleteProject}
             onPruneMp4={handlePruneMp4}
@@ -1439,6 +1573,14 @@ export default function StudioPage() {
         {activeView === "director" && (
           <DirectorWorkspace
             settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            productionMode={productionMode}
+            onProductionModeChange={(nextMode) => {
+              setProductionMode(nextMode);
+              if (manifest) {
+                setManifest({ ...manifest, productionMode: nextMode });
+              }
+            }}
             stylePreset={stylePreset}
             onStylePresetChange={handleStylePresetChange}
             customArtDirection={customArtDirection}
@@ -1449,6 +1591,7 @@ export default function StudioPage() {
             characters={characters}
             activeCastIds={activeCastIds}
             onToggleActiveCast={toggleActiveCast}
+            onCreateCharacter={handleCreateCharacter}
             onGoToDiscovery={handleChooseDiscover}
             topic={topic}
             onTopicChange={setTopic}

@@ -63,11 +63,16 @@ export const SceneRoleEnum = z
   .enum(["real_footage", "character_talking", "cinematic_broll", "data_visual"])
   .catch("cinematic_broll");
 
+export const SceneOverlayModeEnum = z
+  .enum(["clean_cinema", "lower_third", "card"])
+  .catch("clean_cinema");
+
 export const SceneSchema = z.object({
   id: z.string().min(1).max(64),
   targetDurationSec: z.coerce.number().min(1).max(20).catch(3.5),
   mediaKind: SceneMediaKindEnum.default("photo"),
   sceneRole: SceneRoleEnum.default("cinematic_broll"),
+  overlayMode: SceneOverlayModeEnum.optional(),
   visualType: VisualTypeEnum.default("imagen_kenburns"),
   headline: z.string().max(180).catch(""),
   subtext: z.string().max(360).optional(),
@@ -109,6 +114,9 @@ export const ReelManifestSchema = z.object({
   createdAt: z.string(),
   topicTitle: z.string().min(2).max(320),
   stylePreset: VideoStylePresetEnum.catch("cinema").default("cinema"),
+  productionMode: z
+    .enum(["cinematic_world", "real_news", "character_film"])
+    .optional(),
   customArtDirection: z.string().max(750).optional(),
   characters: z.array(CharacterProfileSchema).max(8).optional(),
   igHookAngle: z.string().max(500).catch(""),

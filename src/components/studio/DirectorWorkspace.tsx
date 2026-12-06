@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Copy,
   CopyPlus,
   Download,
@@ -14,14 +15,20 @@ import {
   MessageSquare,
   Plus,
   Rocket,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { AdminSettings } from "@/lib/adminSettings";
 import {
+  buildMasterCharacterSheet,
   CharacterProfile,
   getStylePreset,
   injectCharacterDnaIntoPrompt,
+  ProductionMode,
   VIDEO_STYLE_PRESETS,
   VideoStylePreset,
 } from "@/lib/creativeCatalog";
@@ -32,6 +39,9 @@ import { RenderProgressTracker } from "./RenderProgressTracker";
 
 interface DirectorWorkspaceProps {
   settings: AdminSettings;
+  onUpdateSettings: (patch: Partial<AdminSettings>) => void;
+  productionMode: ProductionMode;
+  onProductionModeChange: (mode: ProductionMode) => void;
   stylePreset: VideoStylePreset;
   onStylePresetChange: (preset: VideoStylePreset) => void;
   customArtDirection: string;
@@ -42,6 +52,11 @@ interface DirectorWorkspaceProps {
   characters: CharacterProfile[];
   activeCastIds: string[];
   onToggleActiveCast: (charId: string) => void;
+  onCreateCharacter: (char: {
+    name: string;
+    style: CharacterProfile["style"];
+    dna: string;
+  }) => Promise<void>;
   onGoToDiscovery: () => void;
   topic: string;
   onTopicChange: (val: string) => void;
@@ -110,8 +125,43 @@ const STYLE_STAGE_BG: Record<VideoStylePreset, string> = {
     "bg-[radial-gradient(circle_at_50%_30%,rgba(34,197,94,0.22),transparent_55%),linear-gradient(180deg,#111815_0%,#0d1114_55%,#080a0c_100%)]",
 };
 
+const PRODUCTION_MODES: Array<{
+  id: ProductionMode;
+  label: string;
+  desc: string;
+}> = [
+  {
+    id: "cinematic_world",
+    label: "Cinematic World",
+    desc: "Full-bleed short film shots, smooth motion & movie subtitles (no boxes)",
+  },
+  {
+    id: "character_film",
+    label: "Character Short Film",
+    desc: "Pre-built cast leads lip-sync dialogue scenes with locked appearance",
+  },
+  {
+    id: "real_news",
+    label: "Real News / Doc",
+    desc: "Real photos & footage with source credits and clean lower-thirds",
+  },
+];
+
+const CAMERA_MOVE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "dolly_in", label: "Slow Dolly In (Zoom In)" },
+  { value: "dolly_out", label: "Pull Back (Dolly Out)" },
+  { value: "pan_left", label: "Cinematic Pan Left" },
+  { value: "pan_right", label: "Cinematic Pan Right" },
+  { value: "handheld_push", label: "Handheld Cinema Push" },
+  { value: "whip_zoom", label: "Impact Whip Zoom" },
+  { value: "static_lock", label: "Locked Tripod Frame" },
+];
+
 export function DirectorWorkspace({
   settings,
+  onUpdateSettings,
+  productionMode,
+  onProductionModeChange,
   stylePreset,
   onStylePresetChange,
   customArtDirection,
@@ -122,6 +172,7 @@ export function DirectorWorkspace({
   characters,
   activeCastIds,
   onToggleActiveCast,
+  onCreateCharacter,
   onGoToDiscovery,
   topic,
   onTopicChange,
@@ -156,13 +207,21 @@ export function DirectorWorkspace({
   const [mobilePane, setMobilePane] = useState<"brief" | "stage" | "inspector">(
     "brief"
   );
-  const [leftTab, setLeftTab] = useState<"brief" | "voiceover" | "audio">(
-    "brief"
-  );
+  const [leftTab, setLeftTab] = useState<
+    "brief" | "style" | "voiceover" | "audio"
+  >("brief");
   const [selectedSceneIdx, setSelectedSceneIdx] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [realMediaOpen, setRealMediaOpen] = useState(false);
   const [stagingRealId, setStagingRealId] = useState<string | null>(null);
+
+  // Quick inline pre-built character form in Style & Cast tab
+  const [showNewCharForm, setShowNewCharForm] = useState(false);
+  const [newCharName, setNewCharName] = useState("");
+  const [newCharStyle, setNewCharStyle] =
+    useState<CharacterProfile["style"]>("Realistic Human");
+  const [newCharDna, setNewCharDna] = useState("");
+  const [creatingChar, setCreatingChar] = useState(false);
 
   const visibleTextModels = freeKeyOnlyMode
     ? textModels.filter((m) => m.freeTier || isFreeTierModel(m.id))
@@ -180,6 +239,13 @@ export function DirectorWorkspace({
   );
   const activeStyleMeta = getStylePreset(stylePreset);
 
+  const activeVoiceLabel =
+    settings.voiceProfile === "english_kokoro"
+      ? "English"
+      : settings.voiceProfile === "kannada_indic"
+      ? "Kannada"
+      : "Hindi";
+
   function updateScene(idx: number, patch: Partial<ReelScene>) {
     if (!manifest) return;
     const nextScenes = manifest.scenes.map((sc, i) =>
@@ -189,12 +255,14 @@ export function DirectorWorkspace({
   }
 
   function handleAddScene() {
+    const defaultOverlay =
+      productionMode === "real_news" ? "lower_third" : "clean_cinema";
     if (!manifest) {
-      // Allow starting a manual blank storyboard with 0 API tokens!
       const starter: ReelManifest = {
         jobId: `manual_${Date.now().toString(36)}`,
         createdAt: new Date().toISOString(),
-        topicTitle: topic.trim() || "Custom Studio Reel",
+        topicTitle: topic.trim() || "Custom Studio Short Film",
+        productionMode,
         stylePreset,
         customArtDirection,
         characters: characters.filter((c) => activeCastIds.includes(c.id)),
@@ -205,8 +273,8 @@ export function DirectorWorkspace({
         captionCopy: "",
         voice: {
           fullScript:
-            "Write or paste your narration script here before cloud rendering.",
-          speakingSpeed: 1.08,
+            "Write or paste your narration script here before rendering.",
+          speakingSpeed: 1.05,
         },
         audio: {
           mode: audioMode,
@@ -216,16 +284,22 @@ export function DirectorWorkspace({
         scenes: [
           {
             id: "scene_1",
-            targetDurationSec: 3.5,
-            mediaKind: "photo",
-            sceneRole: "real_footage",
-            visualType: "imagen_kenburns",
-            headline: "Opening Visual Hook",
-            subtext: "Edit headline, dialogue, and media on the right",
-            highlightWord: "HOOK",
+            targetDurationSec: 4.0,
+            mediaKind: productionMode === "real_news" ? "photo" : "video",
+            sceneRole:
+              productionMode === "real_news"
+                ? "real_footage"
+                : "cinematic_broll",
+            overlayMode: defaultOverlay,
+            visualType:
+              productionMode === "real_news" ? "imagen_kenburns" : "flow_video",
+            headline: "Opening Establishing Shot",
+            subtext: "",
+            highlightWord: "OPENING",
             spokenLine: "",
-            realMediaQuery: topic.trim().slice(0, 80) || "India breaking news",
+            realMediaQuery: topic.trim().slice(0, 80) || "India cinema",
             imagenPrompt: `${customArtDirection || activeStyleMeta.defaultDirective}. Opening establishing vertical 9:16 shot.`,
+            flowPrompt: `${customArtDirection || activeStyleMeta.defaultDirective}. Smooth slow dolly-in establishing vertical 9:16 shot, natural atmospheric lighting.`,
             cameraMove: "dolly_in",
             sfxCue: "boom",
           },
@@ -241,16 +315,20 @@ export function DirectorWorkspace({
     const nextNum = manifest.scenes.length + 1;
     const newScene: ReelScene = {
       id: `scene_${Date.now().toString(36).slice(-4)}_${nextNum}`,
-      targetDurationSec: 3.5,
-      mediaKind: "photo",
-      sceneRole: "real_footage",
-      visualType: "imagen_kenburns",
+      targetDurationSec: 4.0,
+      mediaKind: productionMode === "real_news" ? "photo" : "video",
+      sceneRole:
+        productionMode === "real_news" ? "real_footage" : "cinematic_broll",
+      overlayMode: defaultOverlay,
+      visualType:
+        productionMode === "real_news" ? "imagen_kenburns" : "flow_video",
       headline: `Scene ${nextNum}`,
-      subtext: "Edit headline or scene details",
+      subtext: "",
       highlightWord: `SCENE ${nextNum}`,
       spokenLine: "",
       realMediaQuery: manifest.topicTitle.slice(0, 80),
       imagenPrompt: `${customArtDirection || activeStyleMeta.defaultDirective}. Scene ${nextNum} vertical 9:16 composition.`,
+      flowPrompt: `${customArtDirection || activeStyleMeta.defaultDirective}. Scene ${nextNum} cinematic vertical 9:16 camera motion.`,
       cameraMove: "dolly_in",
       sfxCue: "whoosh",
     };
@@ -260,7 +338,7 @@ export function DirectorWorkspace({
   }
 
   function handleDuplicateScene() {
-    if (!manifest || !activeScene || manifest.scenes.length >= 12) return;
+    if (!manifest || !activeScene || manifest.scenes.length >= 16) return;
     const copy: ReelScene = {
       ...activeScene,
       id: `scene_${Date.now().toString(36).slice(-4)}`,
@@ -293,20 +371,79 @@ export function DirectorWorkspace({
 
   function handleCopyAllPrompts() {
     if (!manifest) return;
-    const allPrompts = manifest.scenes
-      .filter((s) => s.imagenPrompt || s.flowPrompt)
-      .map((s) => {
-        const base = s.imagenPrompt || s.flowPrompt || "";
-        const enriched = injectCharacterDnaIntoPrompt(
-          base,
-          s.characterIds,
-          characters
+
+    // Collect every character referenced by scenes or selected in active cast
+    const referencedIds = new Set<string>(activeCastIds);
+    for (const s of manifest.scenes) {
+      for (const cid of s.characterIds || []) {
+        referencedIds.add(cid);
+      }
+    }
+    const castList = characters.filter((c) => referencedIds.has(c.id));
+    const masterSheet = buildMasterCharacterSheet(castList);
+
+    const blocks = manifest.scenes.map((s, idx) => {
+      const kind =
+        s.mediaKind === "video" || s.visualType === "flow_video"
+          ? "video"
+          : "photo";
+      const base =
+        kind === "video"
+          ? s.flowPrompt || s.imagenPrompt || s.headline
+          : s.imagenPrompt || s.flowPrompt || s.headline;
+      const enriched = injectCharacterDnaIntoPrompt(
+        base,
+        s.characterIds,
+        characters
+      );
+      const speaker =
+        s.speakerName ||
+        (s.characterIds?.[0]
+          ? characters.find((c) => c.id === s.characterIds?.[0])?.name
+          : "");
+      const spoken = (s.spokenLine || "").trim();
+      const lines = [
+        `[Scene ${idx + 1} (${s.id}) · ${kind.toUpperCase()} · ${s.targetDurationSec}s · Camera: ${s.cameraMove} · SFX: ${s.sfxCue}]`,
+        `Visual Prompt: ${enriched}`,
+      ];
+      if (spoken) {
+        lines.push(
+          `Spoken dialogue${speaker ? ` (${speaker})` : ""}: "${spoken}"`
         );
-        return `[${s.id} · ${s.visualType}] ${enriched}`;
-      })
+      }
+      return lines.join("\n");
+    });
+
+    const output = [
+      masterSheet,
+      `WORLD STYLE: ${activeStyleMeta.label} (${activeVoiceLabel})`,
+      ...blocks,
+    ]
+      .filter(Boolean)
       .join("\n\n");
-    void navigator.clipboard.writeText(allPrompts);
-    onCopyFeedback("Copied all scene prompts (with Character DNA) for Google Flow / Whisk.");
+
+    void navigator.clipboard.writeText(output);
+    onCopyFeedback(
+      "Copied all prompts with Character Consistency Sheet & Spoken Dialogue."
+    );
+  }
+
+  async function handleQuickCreateCharacter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCharName.trim() || newCharDna.trim().length < 8) return;
+    setCreatingChar(true);
+    try {
+      await onCreateCharacter({
+        name: newCharName.trim(),
+        style: newCharStyle,
+        dna: newCharDna.trim(),
+      });
+      setNewCharName("");
+      setNewCharDna("");
+      setShowNewCharForm(false);
+    } finally {
+      setCreatingChar(false);
+    }
   }
 
   const activeSceneMediaKind: "photo" | "video" = activeScene
@@ -317,6 +454,16 @@ export function DirectorWorkspace({
       ? "video"
       : "photo"
     : "photo";
+
+  const activeSceneOverlayMode: "clean_cinema" | "lower_third" | "card" =
+    activeScene?.overlayMode ||
+    (activeScene?.visualType === "stat_chart" ||
+    activeScene?.visualType === "news_cutout" ||
+    activeScene?.visualType === "hook_card"
+      ? "card"
+      : productionMode === "real_news"
+      ? "lower_third"
+      : "clean_cinema");
 
   const activeSceneStagedImage = activeScene
     ? manifest?.assetKeys?.imagenStills?.[activeScene.id]
@@ -358,34 +505,17 @@ export function DirectorWorkspace({
     .split(/\s+/)
     .filter(Boolean).length;
 
+  const activeCastNames = characters
+    .filter((c) => activeCastIds.includes(c.id))
+    .map((c) => c.name);
+
   return (
     <div className="flex flex-col min-h-[calc(100vh-54px)]">
-      {/* Compact Visual Style Strip (Scrollable on Mobile — No Free Toggle Clutter) */}
-      <div className="px-3.5 sm:px-5 py-2 bg-panel border-b border-white/[0.07] flex items-center gap-2 overflow-x-auto">
-        <span className="text-[11px] font-semibold text-[#8b92a1] shrink-0">
-          Style:
-        </span>
-        {VIDEO_STYLE_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => onStylePresetChange(preset.id)}
-            className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-              stylePreset === preset.id
-                ? "bg-tungsten/15 border-tungsten/55 text-white font-semibold"
-                : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:text-white hover:border-white/15"
-            }`}
-          >
-            {preset.shortLabel}
-          </button>
-        ))}
-      </div>
-
       {/* Mobile Pane Switcher (< lg) */}
       <div className="lg:hidden sticky top-[54px] z-30 bg-panel border-b border-white/[0.08] grid grid-cols-3 text-xs">
         {(
           [
-            ["brief", "1. Script"],
+            ["brief", "1. Studio"],
             ["stage", `2. Preview (${scenes.length})`],
             ["inspector", "3. Scene"],
           ] as const
@@ -406,17 +536,18 @@ export function DirectorWorkspace({
       </div>
 
       {/* 3-Pane NLE Studio Canvas (Responsive: tabbed on mobile, 3-pane on lg+) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[330px_minmax(0,1fr)_350px] flex-1">
-        {/* LEFT RAIL: Brief & Style | Voiceover | Audio & Copy */}
+      <div className="grid grid-cols-1 lg:grid-cols-[345px_minmax(0,1fr)_355px] flex-1">
+        {/* LEFT RAIL: Brief | Style & Cast | Voiceover | Audio & Copy */}
         <aside
           className={`${
             mobilePane === "brief" ? "flex" : "hidden lg:flex"
           } bg-panel border-b lg:border-b-0 lg:border-r border-white/[0.07] flex-col min-w-0`}
         >
-          <div className="flex items-center gap-5 px-4 border-b border-white/[0.07]">
+          <div className="flex items-center gap-3.5 px-4 border-b border-white/[0.07] overflow-x-auto">
             {(
               [
-                ["brief", "Brief & Style"],
+                ["brief", "Brief"],
+                ["style", "Style & Cast"],
                 ["voiceover", "Voiceover"],
                 ["audio", "Audio & Copy"],
               ] as const
@@ -425,7 +556,7 @@ export function DirectorWorkspace({
                 key={id}
                 type="button"
                 onClick={() => setLeftTab(id)}
-                className={`py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                className={`py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   leftTab === id
                     ? "border-tungsten text-white"
                     : "border-transparent text-[#6b7280] hover:text-[#a1a7b3]"
@@ -436,91 +567,78 @@ export function DirectorWorkspace({
             ))}
           </div>
 
+          {/* TAB 1: BRIEF */}
           {leftTab === "brief" && (
             <div className="p-4 space-y-4 overflow-y-auto flex-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#a1a7b3]">
-                  Story / Video Prompt
-                </span>
-                <button
-                  type="button"
-                  onClick={onGoToDiscovery}
-                  className="text-[11px] text-tungsten hover:underline whitespace-nowrap"
-                >
-                  Pick from India News
-                </button>
-              </div>
-              <textarea
-                rows={3}
-                value={topic}
-                onChange={(e) => onTopicChange(e.target.value)}
-                placeholder={activeStyleMeta.sampleTopic}
-                className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten leading-relaxed"
-              />
-
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-[#a1a7b3]">
-                    Art Direction Override
+                    Story / Video Prompt
                   </span>
-                  <span className="text-[11px] text-[#6b7280]">
-                    {activeStyleMeta.shortLabel}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={onGoToDiscovery}
+                    className="text-[11px] text-tungsten hover:underline whitespace-nowrap"
+                  >
+                    Pick from India News
+                  </button>
                 </div>
                 <textarea
-                  rows={2}
-                  value={customArtDirection}
-                  onChange={(e) => onCustomArtDirectionChange(e.target.value)}
-                  className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-[11.5px] text-[#d1d5db] focus:outline-none focus:border-tungsten leading-relaxed"
+                  rows={4}
+                  value={topic}
+                  onChange={(e) => onTopicChange(e.target.value)}
+                  placeholder={activeStyleMeta.sampleTopic}
+                  className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten leading-relaxed"
                 />
               </div>
 
-              {/* Optional Cast Assignment (Opt-in so characters never hijack news reels) */}
+              {/* Language Dropdown right after Prompt Textarea */}
               <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-medium text-[#a1a7b3]">
-                    Talking Cast (Optional · {activeCastIds.length} active)
-                  </span>
-                  <Link
-                    href="/admin"
-                    className="text-[11px] text-[#a1a7b3] hover:text-white"
-                  >
-                    Manage
-                  </Link>
-                </div>
-                <p className="text-[10.5px] text-[#7c8392] mb-1.5 leading-snug">
-                  Leave unchecked for pure real-footage news. Check a character
-                  only when you want on-camera talking moments.
-                </p>
-                <div className="space-y-1.5 max-h-[120px] overflow-y-auto pr-0.5">
-                  {characters.map((ch) => {
-                    const checked = activeCastIds.includes(ch.id);
-                    return (
-                      <label
-                        key={ch.id}
-                        className={`flex items-center justify-between px-2.5 py-2 rounded-md border text-xs cursor-pointer transition-colors ${
-                          checked
-                            ? "bg-tungsten/10 border-tungsten/45 text-white"
-                            : "bg-inputbg border-white/[0.07] text-[#a1a7b3]"
-                        }`}
-                      >
-                        <span className="truncate pr-2">
-                          <strong className="font-semibold text-white">
-                            {ch.name}
-                          </strong>{" "}
-                          · {ch.style}
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => onToggleActiveCast(ch.id)}
-                          className="accent-tungsten"
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Script &amp; Narration Language
+                </label>
+                <select
+                  value={settings.voiceProfile}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      voiceProfile: e.target
+                        .value as AdminSettings["voiceProfile"],
+                    })
+                  }
+                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                >
+                  <option value="english_kokoro">English (Kokoro TTS)</option>
+                  <option value="kannada_indic">Kannada (Indic TTS)</option>
+                  <option value="hindi_kokoro">Hindi (Kokoro TTS)</option>
+                </select>
               </div>
+
+              {/* Active Style & Cast Quick Summary */}
+              <button
+                type="button"
+                onClick={() => setLeftTab("style")}
+                className="w-full rounded-md bg-surface border border-white/[0.08] hover:border-tungsten/45 px-3 py-2.5 text-left transition-colors"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#8b92a1] font-medium flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3 text-tungsten" />
+                    World &amp; Cast
+                  </span>
+                  <span className="text-tungsten font-semibold">Edit →</span>
+                </div>
+                <div className="text-xs font-semibold text-white mt-1 truncate">
+                  {
+                    PRODUCTION_MODES.find((m) => m.id === productionMode)
+                      ?.label
+                  }{" "}
+                  · {activeStyleMeta.shortLabel}
+                </div>
+                <div className="text-[10.5px] text-[#9ca3af] truncate mt-0.5">
+                  {activeCastNames.length > 0
+                    ? `Pre-Built Cast: ${activeCastNames.join(", ")}`
+                    : "No recurring characters locked (scene-driven)"}
+                </div>
+              </button>
 
               {/* Models & Pacing */}
               <div className="grid grid-cols-2 gap-2.5">
@@ -560,7 +678,7 @@ export function DirectorWorkspace({
                   >
                     <option value="quick">Quick (3–4 scenes)</option>
                     <option value="auto">Standard (5–7 scenes)</option>
-                    <option value="story">Story Arc (7–9 scenes)</option>
+                    <option value="story">Short Film (7–9 scenes)</option>
                   </select>
                 </div>
               </div>
@@ -591,8 +709,8 @@ export function DirectorWorkspace({
                 className="w-full py-2.5 rounded-md bg-tungsten hover:bg-tungsten-hover text-xs font-display font-bold text-tungsten-ink transition-colors disabled:opacity-40"
               >
                 {freeKeyOnlyMode
-                  ? "Generate Storyboard (1 Free Call)"
-                  : "Generate Script & Storyboard"}
+                  ? `Generate ${activeVoiceLabel} Storyboard (1 Free Call)`
+                  : `Generate ${activeVoiceLabel} Script & Storyboard`}
               </button>
 
               {manifest && (
@@ -630,69 +748,426 @@ export function DirectorWorkspace({
             </div>
           )}
 
+          {/* TAB 2: STYLE & CAST (Unified Production Mode + Visual World + Pre-Built Character Bible) */}
+          {leftTab === "style" && (
+            <div className="p-4 space-y-4 overflow-y-auto flex-1">
+              {/* 1. Unified Production Mode */}
+              <div>
+                <div className="text-xs font-semibold text-white mb-1.5">
+                  Production Mode
+                </div>
+                <div className="space-y-1.5">
+                  {PRODUCTION_MODES.map((mode) => {
+                    const active = productionMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => onProductionModeChange(mode.id)}
+                        className={`w-full px-3 py-2 rounded-md border text-left transition-colors ${
+                          active
+                            ? "bg-tungsten/14 border-tungsten/60 text-white"
+                            : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs font-semibold text-white">
+                          <span>{mode.label}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-tungsten" />}
+                        </div>
+                        <div className="text-[10.5px] text-[#8b92a1] mt-0.5 leading-snug">
+                          {mode.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Visual World Style */}
+              <div>
+                <div className="text-xs font-semibold text-white mb-1.5">
+                  Visual Style
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {VIDEO_STYLE_PRESETS.map((preset) => {
+                    const active = stylePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onStylePresetChange(preset.id)}
+                        className={`px-2.5 py-2 rounded-md border text-left transition-colors ${
+                          active
+                            ? "bg-tungsten/15 border-tungsten/60 text-white"
+                            : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:text-white hover:border-white/15"
+                        }`}
+                      >
+                        <div className="text-[11.5px] font-semibold truncate">
+                          {preset.shortLabel}
+                        </div>
+                        <div className="text-[10px] text-[#7c8392] truncate mt-0.5">
+                          {preset.bestFor}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Art Direction Override */}
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-medium text-[#a1a7b3]">
+                    Art Direction Directive
+                  </span>
+                  <span className="text-[10.5px] text-[#6b7280]">
+                    Baked into all prompts
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={customArtDirection}
+                  onChange={(e) => onCustomArtDirectionChange(e.target.value)}
+                  className="w-full rounded-md bg-inputbg border border-white/15 p-2 text-[11.5px] text-[#d1d5db] focus:outline-none focus:border-tungsten leading-relaxed"
+                />
+              </div>
+
+              {/* 4. Pre-Built Character Cast (Strict Character Consistency) */}
+              <div className="pt-3 border-t border-white/[0.07] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-tungsten" />
+                    Pre-Built Cast ({activeCastIds.length} locked)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCharForm((v) => !v)}
+                      className="text-[11px] font-semibold text-tungsten hover:underline flex items-center gap-0.5"
+                    >
+                      <UserPlus className="w-3 h-3" />
+                      {showNewCharForm ? "Cancel" : "New"}
+                    </button>
+                    <Link
+                      href="/admin"
+                      className="text-[11px] text-[#8b92a1] hover:text-white"
+                    >
+                      All
+                    </Link>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-[#7c8392] leading-snug">
+                  Checked characters have their exact face, clothing, and traits
+                  locked into every scene prompt so characters never change mid-film.
+                </p>
+
+                {showNewCharForm && (
+                  <form
+                    onSubmit={handleQuickCreateCharacter}
+                    className="p-2.5 rounded-md bg-surface border border-tungsten/35 space-y-2"
+                  >
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={newCharName}
+                        onChange={(e) => setNewCharName(e.target.value)}
+                        placeholder="Name (e.g. Vikram)"
+                        required
+                        className="rounded bg-inputbg border border-white/15 px-2 py-1.5 text-[11px] text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten"
+                      />
+                      <select
+                        value={newCharStyle}
+                        onChange={(e) =>
+                          setNewCharStyle(
+                            e.target.value as CharacterProfile["style"]
+                          )
+                        }
+                        className="rounded bg-inputbg border border-white/15 px-2 py-1.5 text-[11px] text-white focus:outline-none focus:border-tungsten"
+                      >
+                        <option value="Realistic Human">Realistic Human</option>
+                        <option value="Cinematic Hero">Cinematic Hero</option>
+                        <option value="3D Cartoon">3D Cartoon</option>
+                        <option value="2D Anime">2D Anime</option>
+                      </select>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={newCharDna}
+                      onChange={(e) => setNewCharDna(e.target.value)}
+                      placeholder="Locked visual DNA: age, face, hair, signature jacket/outfit, lighting..."
+                      required
+                      className="w-full rounded bg-inputbg border border-white/15 p-2 text-[11px] text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten"
+                    />
+                    <button
+                      type="submit"
+                      disabled={creatingChar}
+                      className="w-full py-1.5 rounded bg-tungsten hover:bg-tungsten-hover text-[11px] font-display font-bold text-tungsten-ink disabled:opacity-50"
+                    >
+                      {creatingChar ? "Saving..." : "Save & Lock Character"}
+                    </button>
+                  </form>
+                )}
+
+                <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                  {characters.map((ch) => {
+                    const checked = activeCastIds.includes(ch.id);
+                    return (
+                      <label
+                        key={ch.id}
+                        className={`block px-2.5 py-2 rounded-md border cursor-pointer transition-colors ${
+                          checked
+                            ? "bg-tungsten/10 border-tungsten/50"
+                            : "bg-inputbg border-white/[0.07] hover:border-white/15"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate text-white font-semibold">
+                            {ch.name}{" "}
+                            <span className="font-normal text-[#8b92a1]">
+                              · {ch.style}
+                            </span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => onToggleActiveCast(ch.id)}
+                            className="accent-tungsten shrink-0"
+                          />
+                        </div>
+                        <div className="text-[10px] text-[#8b92a1] line-clamp-2 mt-0.5 leading-snug">
+                          {ch.dna}
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: VOICEOVER (Now holds Programmatic Render Engine, Voice & Language Profile, Voice Presets + Script) */}
           {leftTab === "voiceover" && (
             <div className="p-4 space-y-4 overflow-y-auto flex-1">
-              {manifest ? (
-                <>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[#a1a7b3]">
-                      Voiceover Script (
-                      {settings.voiceProfile === "hindi_kokoro"
-                        ? "Hindi"
-                        : "Kannada"}
-                      )
-                    </span>
-                    <span className="font-mono tabular-nums text-[11px] text-[#6b7280]">
-                      {voiceWordCount} words · ~
-                      {Math.round(voiceWordCount / 2.6)}s
-                    </span>
-                  </div>
-                  <textarea
-                    rows={12}
-                    value={manifest.voice.fullScript}
+              {/* Programmatic Render Engine */}
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Programmatic Render Engine
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["hyperframes", "remotion"] as const).map((eng) => (
+                    <button
+                      key={eng}
+                      type="button"
+                      onClick={() => onUpdateSettings({ videoEngine: eng })}
+                      className={`p-2.5 rounded-md border text-left transition-colors ${
+                        settings.videoEngine === eng
+                          ? "bg-tungsten/12 border-tungsten/60 text-white"
+                          : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                      }`}
+                    >
+                      <strong className="block text-xs font-semibold text-white">
+                        {eng === "hyperframes" ? "HyperFrames" : "Remotion"}
+                      </strong>
+                      <span className="text-[10.5px] text-[#6b7280]">
+                        {eng === "hyperframes"
+                          ? "HTML/CSS cinema"
+                          : "React/TSX engine"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Voice & Language Profile */}
+              <div>
+                <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                  Voice &amp; Language Profile
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ["hindi_kokoro", "Hindi", "Kokoro"],
+                      ["english_kokoro", "English", "Kokoro"],
+                      ["kannada_indic", "Kannada", "Indic"],
+                    ] as const
+                  ).map(([vp, title, sub]) => (
+                    <button
+                      key={vp}
+                      type="button"
+                      onClick={() => onUpdateSettings({ voiceProfile: vp })}
+                      className={`p-2 rounded-md border text-left transition-colors ${
+                        settings.voiceProfile === vp
+                          ? "bg-tungsten/12 border-tungsten/60 text-white"
+                          : "bg-inputbg border-white/[0.07] text-[#a1a7b3] hover:border-white/15"
+                      }`}
+                    >
+                      <strong className="block text-[11.5px] font-semibold text-white">
+                        {title}
+                      </strong>
+                      <span className="text-[10px] text-[#6b7280]">{sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dynamic Voice Preset */}
+              {settings.voiceProfile === "hindi_kokoro" && (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kokoro Hindi Voice Preset
+                  </label>
+                  <select
+                    value={settings.kokoroHindiVoice}
                     onChange={(e) =>
-                      onUpdateManifest({
-                        ...manifest,
-                        voice: { ...manifest.voice, fullScript: e.target.value },
+                      onUpdateSettings({
+                        kokoroHindiVoice: e.target
+                          .value as AdminSettings["kokoroHindiVoice"],
                       })
                     }
-                    className="w-full rounded-md bg-inputbg border border-white/15 p-3 text-xs text-white leading-relaxed focus:outline-none focus:border-tungsten"
-                  />
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs text-[#a1a7b3]">
-                      <span>Speaking Speed</span>
-                      <strong className="font-mono tabular-nums text-white">
-                        {manifest.voice.speakingSpeed.toFixed(2)}x
-                      </strong>
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="hm_omega">
+                      hm_omega — Hindi Male (Dramatic Anchor)
+                    </option>
+                    <option value="hm_psi">
+                      hm_psi — Hindi Male (Deep Narrator)
+                    </option>
+                    <option value="hf_alpha">
+                      hf_alpha — Hindi Female (Crisp Alpha)
+                    </option>
+                    <option value="hf_beta">
+                      hf_beta — Hindi Female (Expressive Beta)
+                    </option>
+                  </select>
+                </div>
+              )}
+
+              {settings.voiceProfile === "english_kokoro" && (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kokoro English Voice Preset
+                  </label>
+                  <select
+                    value={settings.kokoroEnglishVoice || "am_adam"}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        kokoroEnglishVoice: e.target
+                          .value as AdminSettings["kokoroEnglishVoice"],
+                      })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="am_adam">
+                      am_adam — US Male (Cinema Narrator)
+                    </option>
+                    <option value="am_michael">
+                      am_michael — US Male (Warm Documentary)
+                    </option>
+                    <option value="af_heart">
+                      af_heart — US Female (Expressive Storyteller)
+                    </option>
+                    <option value="af_bella">
+                      af_bella — US Female (Crisp Anchor)
+                    </option>
+                    <option value="bm_george">
+                      bm_george — UK Male (Film Trailer)
+                    </option>
+                    <option value="bf_emma">
+                      bf_emma — UK Female (Editorial)
+                    </option>
+                  </select>
+                </div>
+              )}
+
+              {settings.voiceProfile === "kannada_indic" && (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kannada Voice Engine
+                  </label>
+                  <select
+                    value={settings.kannadaEngine}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        kannadaEngine: e.target
+                          .value as AdminSettings["kannadaEngine"],
+                      })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="mms_tts_kan">
+                      facebook/mms-tts-kan (Fast CPU)
+                    </option>
+                    <option value="indic_parler_tts">
+                      ai4bharat/indic-parler-tts (Expressive Cinema)
+                    </option>
+                  </select>
+                </div>
+              )}
+
+              {/* Voiceover Script */}
+              <div className="pt-3 border-t border-white/[0.07] space-y-2.5">
+                {manifest ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[#a1a7b3]">
+                        Voiceover Script ({activeVoiceLabel})
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-[#6b7280]">
+                        {voiceWordCount} words · ~
+                        {Math.round(voiceWordCount / 2.6)}s
+                      </span>
                     </div>
-                    <input
-                      type="range"
-                      min={85}
-                      max={130}
-                      value={Math.round(manifest.voice.speakingSpeed * 100)}
+                    <textarea
+                      rows={9}
+                      value={manifest.voice.fullScript}
                       onChange={(e) =>
                         onUpdateManifest({
                           ...manifest,
                           voice: {
                             ...manifest.voice,
-                            speakingSpeed: Number(e.target.value) / 100,
+                            fullScript: e.target.value,
                           },
                         })
                       }
-                      className="w-full accent-tungsten"
+                      className="w-full rounded-md bg-inputbg border border-white/15 p-2.5 text-xs text-white leading-relaxed focus:outline-none focus:border-tungsten"
                     />
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs text-[#a1a7b3]">
+                        <span>Speaking Speed</span>
+                        <strong className="font-mono tabular-nums text-white">
+                          {manifest.voice.speakingSpeed.toFixed(2)}x
+                        </strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={85}
+                        max={130}
+                        value={Math.round(manifest.voice.speakingSpeed * 100)}
+                        onChange={(e) =>
+                          onUpdateManifest({
+                            ...manifest,
+                            voice: {
+                              ...manifest.voice,
+                              speakingSpeed: Number(e.target.value) / 100,
+                            },
+                          })
+                        }
+                        className="w-full accent-tungsten"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-[#a1a7b3] py-6 text-center">
+                    Generate a storyboard or click{" "}
+                    <strong className="text-white">+ Add Scene</strong> on the
+                    timeline to edit the voiceover script.
                   </div>
-                </>
-              ) : (
-                <div className="text-xs text-[#a1a7b3] py-8 text-center">
-                  Generate a storyboard or click{" "}
-                  <strong className="text-white">+ Add Scene</strong> on the
-                  timeline to edit the voiceover script.
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 
+          {/* TAB 4: AUDIO & COPY */}
           {leftTab === "audio" && (
             <div className="p-4 space-y-4 overflow-y-auto flex-1">
               <div>
@@ -713,7 +1188,7 @@ export function DirectorWorkspace({
                     IG Native Audio Sync (Voice + SFX BPM)
                   </option>
                   <option value="custom_r2_mp3">
-                    Upload Custom MP3 / WAV to R2
+                    Upload Custom MP3 / WAV
                   </option>
                 </select>
               </div>
@@ -770,7 +1245,7 @@ export function DirectorWorkspace({
                 <div className="pt-3 border-t border-white/[0.07] space-y-3">
                   <div>
                     <div className="text-[11px] font-medium text-[#a1a7b3] mb-1">
-                      IG Reels Hook Angle
+                      Opening Hook Angle
                     </div>
                     <div className="p-2.5 rounded-md bg-surface border border-white/[0.06] text-xs text-[#d1d5db]">
                       {manifest.igHookAngle}
@@ -832,7 +1307,7 @@ export function DirectorWorkspace({
             <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-[#a1a7b3]">
               <div className="flex items-center gap-2">
                 <strong className="font-display text-white">
-                  9:16 Vertical Monitor
+                  9:16 Cinema Monitor
                 </strong>
                 <span>·</span>
                 <span className="font-mono tabular-nums">
@@ -879,39 +1354,33 @@ export function DirectorWorkspace({
                 />
               ) : null}
 
-              {/* Measured bottom scrim so full-bleed visuals & faces stay clearly visible */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/45 pointer-events-none" />
+              {/* Subtle cinematic bottom scrim */}
+              <div
+                className={`absolute inset-0 pointer-events-none ${
+                  activeSceneOverlayMode === "clean_cinema"
+                    ? "bg-gradient-to-t from-black/75 via-transparent to-black/25"
+                    : "bg-gradient-to-t from-black/90 via-black/15 to-black/40"
+                }`}
+              />
 
-              {/* Top HUD */}
-              <div className="absolute top-3 left-3.5 right-3.5 flex items-center justify-between font-mono text-[10px] text-white/80 z-10">
-                <span className="truncate pr-2">
-                  {activeScene
-                    ? `${activeSceneMediaKind.toUpperCase()} · ${activeScene.sfxCue.toUpperCase()}`
-                    : activeStyleMeta.shortLabel.toUpperCase()}
-                </span>
-                <span className="tabular-nums shrink-0">
-                  {activeScene ? `${activeScene.targetDurationSec}s` : "9:16"}
-                </span>
-              </div>
-
-              {/* On-Screen Editorial Source Credit */}
+              {/* On-Screen Editorial Source Credit (Only when filled) */}
               {activeScene?.mediaSourceCredit && (
-                <div className="absolute top-8 right-3 z-10 max-w-[210px] truncate rounded bg-black/65 px-2 py-0.5 text-[9px] font-medium text-white/85">
+                <div className="absolute top-3.5 right-3 z-10 max-w-[220px] truncate rounded bg-black/65 px-2 py-0.5 text-[9px] font-medium text-white/85">
                   {activeScene.mediaSourceCredit}
                 </div>
               )}
 
-              {/* Center Visual Indicator when no photo/video staged yet */}
+              {/* Empty Media Indicator */}
               {!(
                 (activeSceneMediaKind === "video" &&
                   activeScenePreviewVideoUrl) ||
                 (activeSceneMediaKind === "photo" && activeScenePreviewImageUrl)
               ) && (
-                <div className="absolute inset-x-5 top-16 bottom-40 flex flex-col items-center justify-center text-center z-10">
-                  {activeScene?.visualType === "stat_chart" &&
-                  activeScene.chartData &&
+                <div className="absolute inset-x-5 top-16 bottom-36 flex flex-col items-center justify-center text-center z-10">
+                  {activeSceneOverlayMode === "card" &&
+                  activeScene?.chartData &&
                   activeScene.chartData.length > 0 ? (
-                    <div className="w-full space-y-2.5 bg-black/55 p-3 rounded-lg border border-white/10">
+                    <div className="w-full space-y-2.5 bg-black/60 p-3 rounded-lg border border-white/10">
                       {activeScene.chartData.slice(0, 4).map((row) => (
                         <div key={row.label} className="text-left">
                           <div className="flex justify-between text-[10px] text-white/90 mb-1">
@@ -931,28 +1400,16 @@ export function DirectorWorkspace({
                         </div>
                       ))}
                     </div>
-                  ) : activeScene?.visualType === "news_cutout" ? (
-                    <div className="bg-white/95 text-[#111317] p-3 rounded-md text-left w-full -rotate-1 shadow-xl">
-                      <div className="text-[9px] font-bold text-red-700 tracking-wider">
-                        EDITORIAL CUTOUT
-                      </div>
-                      <div className="text-xs font-extrabold leading-snug mt-1">
-                        {activeScene.headline}
-                      </div>
-                    </div>
                   ) : (
-                    <div className="px-3.5 py-2.5 rounded-lg border border-dashed border-white/25 bg-black/35 text-[11px] font-mono text-white/75 space-y-1">
+                    <div className="px-3.5 py-2.5 rounded-lg border border-dashed border-white/25 bg-black/40 text-[11px] font-mono text-white/75 space-y-1">
                       <div>
                         {activeScene
                           ? `Needs ${activeSceneMediaKind.toUpperCase()}`
                           : "No scenes yet"}
                       </div>
-                      {activeScene?.sceneRole === "character_talking" && (
+                      {activeScene?.speakerName && (
                         <div className="text-[10px] text-tungsten">
-                          Talking Moment
-                          {activeScene.speakerName
-                            ? ` · ${activeScene.speakerName}`
-                            : ""}
+                          Cast: {activeScene.speakerName}
                         </div>
                       )}
                     </div>
@@ -960,26 +1417,35 @@ export function DirectorWorkspace({
                 </div>
               )}
 
-              {/* Bottom Broadcast Lower-Third & Dialogue */}
-              <div className="relative z-10 px-4 pb-14 text-left space-y-1.5">
-                {activeScene?.sceneRole === "character_talking" &&
-                  activeScene.speakerName && (
-                    <div className="inline-block bg-tungsten px-2 py-0.5 rounded text-[9.5px] font-display font-bold text-tungsten-ink">
-                      {activeScene.speakerName} · ON CAMERA
-                    </div>
-                  )}
-                <h2 className="font-display text-[15px] font-extrabold text-white leading-tight drop-shadow">
-                  {activeScene?.headline || activeStyleMeta.label}
-                </h2>
-                {activeScene?.spokenLine ? (
-                  <p className="text-[10.5px] text-white/90 leading-snug line-clamp-3">
-                    &ldquo;{activeScene.spokenLine}&rdquo;
-                  </p>
-                ) : activeScene?.subtext ? (
-                  <p className="text-[11px] text-white/85 leading-snug">
-                    {activeScene.subtext}
-                  </p>
-                ) : null}
+              {/* Bottom Overlay: Clean Cinema Subtitles vs Lower-Third / Card */}
+              <div className="relative z-10 px-4 pb-12 text-center space-y-1.5">
+                {activeSceneOverlayMode === "clean_cinema" ? (
+                  activeScene?.spokenLine ? (
+                    <p className="text-[11px] font-semibold text-white leading-snug drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] line-clamp-3">
+                      {activeScene.spokenLine}
+                    </p>
+                  ) : (
+                    <span className="text-[10px] text-white/60 font-mono">
+                      Clean Cinema Frame (No Title Overlay)
+                    </span>
+                  )
+                ) : (
+                  <div className="text-left space-y-1">
+                    {activeScene?.speakerName && (
+                      <div className="inline-block bg-tungsten px-2 py-0.5 rounded text-[9.5px] font-display font-bold text-tungsten-ink">
+                        {activeScene.speakerName}
+                      </div>
+                    )}
+                    <h2 className="font-display text-[15px] font-extrabold text-white leading-tight drop-shadow">
+                      {activeScene?.headline || activeStyleMeta.label}
+                    </h2>
+                    {activeScene?.spokenLine && (
+                      <p className="text-[10.5px] text-white/90 leading-snug line-clamp-3">
+                        &ldquo;{activeScene.spokenLine}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Toggleable IG / YT Safe-Zone Overlay */}
@@ -1001,12 +1467,11 @@ export function DirectorWorkspace({
             <div className="w-full max-w-[520px] flex items-center justify-between mt-3 text-[11px] font-mono tabular-nums text-[#a1a7b3]">
               <span>
                 {activeScene
-                  ? `layout: ${activeScene.visualType} · 1080×1920`
-                  : "1080×1920 Vertical"}
+                  ? `${activeSceneOverlayMode.replace("_", " ")} · ${activeScene.cameraMove} · 1080×1920`
+                  : "1080×1920 Vertical Cinema"}
               </span>
               <span>
-                Runtime: {totalDuration.toFixed(1)}s ·{" "}
-                {settings.cinematic.targetFps}fps
+                {totalDuration.toFixed(1)}s · {settings.cinematic.targetFps}fps
               </span>
             </div>
           </div>
@@ -1016,10 +1481,10 @@ export function DirectorWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs">
                 <strong className="font-display text-white">
-                  Flexible Scene Timeline
+                  Scene Timeline
                 </strong>
                 <span className="font-mono tabular-nums text-[#6b7280]">
-                  {scenes.length} scenes
+                  {scenes.length} shots
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1117,11 +1582,11 @@ export function DirectorWorkspace({
                           hasAsset ? "text-emerald-400" : "text-[#6b7280]"
                         }`}
                       >
-                        {sc.sceneRole === "character_talking"
-                          ? "Talking"
-                          : sc.sceneRole === "real_footage"
-                          ? "Real Media"
-                          : sc.visualType}
+                        {sc.speakerName
+                          ? sc.speakerName
+                          : sc.overlayMode === "clean_cinema"
+                          ? "Cinema"
+                          : "Overlay"}
                         {hasAsset ? " · Ready" : ""}
                       </div>
                     </button>
@@ -1132,11 +1597,10 @@ export function DirectorWorkspace({
 
             <div className="h-7 rounded bg-inputbg border border-white/[0.07] px-3 flex items-center justify-between text-[11px] text-[#a1a7b3] beat-grid-bar">
               <span className="truncate">
-                Audio Track: {audioMode} (-14dB Voice Ducking)
+                Voice: {activeVoiceLabel} · Audio: {audioMode} (-14dB Ducking)
               </span>
               <span className="font-mono tabular-nums shrink-0 ml-2">
-                {targetBpm} BPM · {(60 / Math.max(70, targetBpm)).toFixed(3)}
-                s/beat
+                {targetBpm} BPM
               </span>
             </div>
           </div>
@@ -1162,9 +1626,9 @@ export function DirectorWorkspace({
                       : "Cloud Render Pipeline Ready"}
                   </div>
                   <div className="text-[11px] text-[#a1a7b3] truncate">
-                    Engine: {settings.videoEngine} · Target:{" "}
+                    Engine: {settings.videoEngine} · Voice: {activeVoiceLabel} ·{" "}
                     {localRenderEnabled
-                      ? "local_machine (LOCAL_RENDER=true)"
+                      ? "Local Machine"
                       : settings.executionTarget}
                   </div>
                 </div>
@@ -1223,35 +1687,36 @@ export function DirectorWorkspace({
           </div>
         </section>
 
-        {/* RIGHT INSPECTOR: Scene Layout, Cast, Camera/SFX & Zero-Cost Asset Staging */}
+        {/* RIGHT INSPECTOR: Clean Renderer-Driven Controls Only */}
         <aside
           className={`${
             mobilePane === "inspector" ? "flex" : "hidden lg:flex"
           } bg-panel border-t lg:border-t-0 lg:border-l border-white/[0.07] flex-col min-w-0`}
         >
           <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between">
-            <span className="text-xs font-semibold text-white">
-              Scene &amp; Media Inspector
+            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-tungsten" />
+              Scene Inspector
             </span>
             {activeScene && (
               <span className="font-mono text-[11px] text-tungsten">
-                {activeScene.id}
+                Shot {safeIdx + 1} · {activeScene.id}
               </span>
             )}
           </div>
 
           {!activeScene ? (
             <div className="p-6 text-xs text-[#a1a7b3] text-center">
-              Select a scene block on the timeline to customize its layout,
-              character cast, camera move, and image/video assets.
+              Select a shot on the timeline to edit its media, dialogue, camera
+              motion, and sound cue.
             </div>
           ) : (
             <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
-              {/* Single Media Demand Switcher: Photo OR Video */}
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* Row 1: Media Type (Photo OR Video) + Duration */}
+              <div className="grid grid-cols-[1fr_92px] gap-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    Scene Demands
+                    Media Type
                   </label>
                   <div className="grid grid-cols-2 p-0.5 rounded-md bg-inputbg border border-white/15">
                     <button
@@ -1259,10 +1724,7 @@ export function DirectorWorkspace({
                       onClick={() => {
                         updateScene(safeIdx, {
                           mediaKind: "photo",
-                          visualType:
-                            activeScene.visualType === "flow_video"
-                              ? "imagen_kenburns"
-                              : activeScene.visualType,
+                          visualType: "imagen_kenburns",
                         });
                         setRealMediaOpen(false);
                       }}
@@ -1279,10 +1741,7 @@ export function DirectorWorkspace({
                       onClick={() => {
                         updateScene(safeIdx, {
                           mediaKind: "video",
-                          visualType:
-                            activeScene.visualType === "imagen_kenburns"
-                              ? "flow_video"
-                              : activeScene.visualType,
+                          visualType: "flow_video",
                         });
                         setRealMediaOpen(false);
                       }}
@@ -1299,169 +1758,6 @@ export function DirectorWorkspace({
 
                 <div>
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    Scene Role
-                  </label>
-                  <select
-                    value={activeScene.sceneRole || "real_footage"}
-                    onChange={(e) => {
-                      const nextRole = e.target.value as ReelScene["sceneRole"];
-                      updateScene(safeIdx, {
-                        sceneRole: nextRole,
-                        mediaKind:
-                          nextRole === "character_talking"
-                            ? "video"
-                            : activeSceneMediaKind,
-                        visualType:
-                          nextRole === "character_talking"
-                            ? "character_shot"
-                            : nextRole === "data_visual"
-                            ? "stat_chart"
-                            : activeScene.visualType,
-                      });
-                    }}
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                  >
-                    <option value="real_footage">Real News Media</option>
-                    <option value="character_talking">Character Talking</option>
-                    <option value="cinematic_broll">Cinematic B-Roll</option>
-                    <option value="data_visual">Data / Stat Visual</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    Layout Style
-                  </label>
-                  <select
-                    value={activeScene.visualType}
-                    onChange={(e) =>
-                      updateScene(safeIdx, {
-                        visualType: e.target.value,
-                      })
-                    }
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                  >
-                    <option value="imagen_kenburns">Full-Bleed Still</option>
-                    <option value="flow_video">Full-Bleed Video</option>
-                    <option value="character_shot">Character On-Camera</option>
-                    <option value="split_compare">Split Comparison</option>
-                    <option value="stat_chart">Animated Stat Chart</option>
-                    <option value="hook_card">Kinetic Hook Card</option>
-                    <option value="news_cutout">Editorial Cutout</option>
-                    {![
-                      "imagen_kenburns",
-                      "flow_video",
-                      "character_shot",
-                      "split_compare",
-                      "stat_chart",
-                      "hook_card",
-                      "news_cutout",
-                    ].includes(activeScene.visualType) && (
-                      <option value={activeScene.visualType}>
-                        {activeScene.visualType}
-                      </option>
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    Assigned Character
-                  </label>
-                  <select
-                    value={activeScene.characterIds?.[0] || ""}
-                    onChange={(e) => {
-                      const charId = e.target.value;
-                      const found = characters.find((c) => c.id === charId);
-                      updateScene(safeIdx, {
-                        characterIds: charId ? [charId] : [],
-                        speakerName: found ? found.name : "",
-                        sceneRole: charId
-                          ? "character_talking"
-                          : activeScene.sceneRole === "character_talking"
-                          ? "real_footage"
-                          : activeScene.sceneRole,
-                      });
-                    }}
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                  >
-                    <option value="">No Character (Content First)</option>
-                    {characters.map((ch) => (
-                      <option key={ch.id} value={ch.id}>
-                        {ch.name} ({ch.style})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                  On-Screen Headline
-                </label>
-                <input
-                  type="text"
-                  value={activeScene.headline}
-                  onChange={(e) =>
-                    updateScene(safeIdx, { headline: e.target.value })
-                  }
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
-                />
-              </div>
-
-              {/* Scene Dialogue / Spoken Line */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-[#a1a7b3] flex items-center gap-1">
-                    <MessageSquare className="w-3 h-3" />
-                    {activeScene.sceneRole === "character_talking"
-                      ? "Character Dialogue (Spoken On-Camera)"
-                      : "Scene Voiceover Line"}
-                  </label>
-                  {activeScene.sceneRole === "character_talking" && (
-                    <input
-                      type="text"
-                      value={activeScene.speakerName || ""}
-                      onChange={(e) =>
-                        updateScene(safeIdx, { speakerName: e.target.value })
-                      }
-                      placeholder="Speaker name"
-                      className="w-28 rounded bg-inputbg border border-white/15 px-1.5 py-0.5 text-[10.5px] text-white focus:outline-none focus:border-tungsten"
-                    />
-                  )}
-                </div>
-                <textarea
-                  rows={2}
-                  value={activeScene.spokenLine || ""}
-                  onChange={(e) =>
-                    updateScene(safeIdx, { spokenLine: e.target.value })
-                  }
-                  placeholder="Exact narration or character dialogue spoken in this scene..."
-                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten leading-relaxed"
-                />
-                {activeSceneMediaKind === "video" &&
-                  activeScene.sceneRole === "character_talking" && (
-                    <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[#a1a7b3] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(activeScene.useClipAudio)}
-                        onChange={(e) =>
-                          updateScene(safeIdx, {
-                            useClipAudio: e.target.checked,
-                          })
-                        }
-                        className="accent-tungsten"
-                      />
-                      <span>Keep uploaded talking clip&apos;s native voice</span>
-                    </label>
-                  )}
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
                     Duration (s)
                   </label>
                   <input
@@ -1474,54 +1770,169 @@ export function DirectorWorkspace({
                       updateScene(safeIdx, {
                         targetDurationSec: Math.max(
                           1,
-                          Math.min(20, Number(e.target.value) || 3)
+                          Math.min(20, Number(e.target.value) || 3.5)
                         ),
                       })
                     }
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs font-mono tabular-nums text-white focus:outline-none focus:border-tungsten"
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-1.5 text-xs font-mono tabular-nums text-white focus:outline-none focus:border-tungsten"
                   />
                 </div>
+              </div>
+
+              {/* Row 2: Frame Overlay + Pre-Built Cast Member */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    Camera
+                    Frame Overlay
+                  </label>
+                  <select
+                    value={activeSceneOverlayMode}
+                    onChange={(e) => {
+                      const nextMode = e.target.value as
+                        | "clean_cinema"
+                        | "lower_third"
+                        | "card";
+                      updateScene(safeIdx, {
+                        overlayMode: nextMode,
+                        visualType:
+                          nextMode === "card"
+                            ? activeScene.chartData?.length
+                              ? "stat_chart"
+                              : "hook_card"
+                            : activeSceneMediaKind === "video"
+                            ? "flow_video"
+                            : "imagen_kenburns",
+                      });
+                    }}
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="clean_cinema">Clean Cinema (Full Bleed)</option>
+                    <option value="lower_third">Editorial Lower-Third</option>
+                    <option value="card">Data / Title Card</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
+                    Cast Member
+                  </label>
+                  <select
+                    value={activeScene.characterIds?.[0] || ""}
+                    onChange={(e) => {
+                      const charId = e.target.value;
+                      const found = characters.find((c) => c.id === charId);
+                      updateScene(safeIdx, {
+                        characterIds: charId ? [charId] : [],
+                        speakerName: found ? found.name : "",
+                        sceneRole: charId
+                          ? "character_talking"
+                          : productionMode === "real_news"
+                          ? "real_footage"
+                          : "cinematic_broll",
+                      });
+                    }}
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="">None (World / B-Roll)</option>
+                    {characters.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.name} ({ch.style})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Spoken Dialogue / Narration */}
+              <div>
+                <label className="text-[11px] font-medium text-[#a1a7b3] flex items-center gap-1 mb-1">
+                  <MessageSquare className="w-3 h-3" />
+                  Spoken Dialogue / Narration
+                </label>
+                <textarea
+                  rows={2}
+                  value={activeScene.spokenLine || ""}
+                  onChange={(e) =>
+                    updateScene(safeIdx, { spokenLine: e.target.value })
+                  }
+                  placeholder="Exact dialogue or voiceover spoken during this shot..."
+                  className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten leading-relaxed"
+                />
+                {activeSceneMediaKind === "video" &&
+                  Boolean(activeScene.characterIds?.length) && (
+                    <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[#a1a7b3] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(activeScene.useClipAudio)}
+                        onChange={(e) =>
+                          updateScene(safeIdx, {
+                            useClipAudio: e.target.checked,
+                          })
+                        }
+                        className="accent-tungsten"
+                      />
+                      <span>Keep uploaded clip&apos;s native talking audio</span>
+                    </label>
+                  )}
+              </div>
+
+              {/* On-Screen Title (Only rendered in Lower-Third / Card modes) */}
+              {activeSceneOverlayMode !== "clean_cinema" && (
+                <div>
+                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
+                    On-Screen Title
                   </label>
                   <input
                     type="text"
-                    list="camera-move-presets"
-                    value={activeScene.cameraMove}
+                    value={activeScene.headline}
                     onChange={(e) =>
-                      updateScene(safeIdx, {
-                        cameraMove: e.target.value,
-                      })
+                      updateScene(safeIdx, { headline: e.target.value })
                     }
-                    placeholder="dolly_in"
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-[11px] text-white focus:outline-none focus:border-tungsten"
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none focus:border-tungsten"
                   />
-                  <datalist id="camera-move-presets">
-                    <option value="dolly_in" />
-                    <option value="dolly_out" />
-                    <option value="pan_left" />
-                    <option value="pan_right" />
-                    <option value="whip_zoom" />
-                    <option value="handheld_push" />
-                    <option value="static_lock" />
-                  </datalist>
                 </div>
+              )}
+
+              {/* Row 3: Camera Motion + SFX Cue (Both directly drive rendered output) */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
-                    SFX Cue (any)
+                    Camera Move
+                  </label>
+                  <select
+                    value={
+                      CAMERA_MOVE_OPTIONS.some(
+                        (o) => o.value === activeScene.cameraMove
+                      )
+                        ? activeScene.cameraMove
+                        : "dolly_in"
+                    }
+                    onChange={(e) =>
+                      updateScene(safeIdx, { cameraMove: e.target.value })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-[11.5px] text-white focus:outline-none focus:border-tungsten"
+                  >
+                    {CAMERA_MOVE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#a1a7b3] mb-1">
+                    SFX Cue
                   </label>
                   <input
                     type="text"
                     list="sfx-cue-presets"
                     value={activeScene.sfxCue}
                     onChange={(e) =>
-                      updateScene(safeIdx, {
-                        sfxCue: e.target.value,
-                      })
+                      updateScene(safeIdx, { sfxCue: e.target.value })
                     }
-                    placeholder="rain_thunder, boom..."
-                    className="w-full rounded-md bg-inputbg border border-white/15 px-2 py-2 text-[11px] text-white focus:outline-none focus:border-tungsten"
+                    placeholder="boom, rain_thunder..."
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-2.5 py-2 text-[11.5px] text-white focus:outline-none focus:border-tungsten"
                   />
                   <datalist id="sfx-cue-presets">
                     <option value="boom" />
@@ -1545,7 +1956,7 @@ export function DirectorWorkspace({
                 <div className="flex items-center justify-between text-xs">
                   <strong className="font-semibold text-white">
                     {activeSceneMediaKind === "video"
-                      ? "Video Clip & Direction"
+                      ? "Video Clip & Prompt"
                       : "Photo Asset & Prompt"}
                   </strong>
                   <span
@@ -1568,24 +1979,6 @@ export function DirectorWorkspace({
                   </span>
                 </div>
 
-                {/* Source Credit Input (Rendered cleanly on final video) */}
-                <div>
-                  <label className="block text-[10.5px] font-medium text-[#a1a7b3] mb-1">
-                    Source Credit (Shown On-Screen)
-                  </label>
-                  <input
-                    type="text"
-                    value={activeScene.mediaSourceCredit || ""}
-                    onChange={(e) =>
-                      updateScene(safeIdx, {
-                        mediaSourceCredit: e.target.value,
-                      })
-                    }
-                    placeholder="e.g. Photo: PTI / Wikimedia Commons"
-                    className="w-full rounded-md bg-surface border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten"
-                  />
-                </div>
-
                 <textarea
                   rows={3}
                   value={activeSceneRawPrompt}
@@ -1599,13 +1992,31 @@ export function DirectorWorkspace({
                   }
                   placeholder={
                     activeSceneMediaKind === "video"
-                      ? "Describe camera motion, real footage action, or character talking delivery..."
-                      : "Describe the 9:16 still frame or editorial photo..."
+                      ? "Describe cinematic motion, camera angle, lighting, and character action..."
+                      : "Describe the 9:16 cinema still frame or real photo..."
                   }
                   className="w-full rounded-md bg-surface border border-white/[0.08] p-2.5 text-[11.5px] text-[#d1d5db] leading-relaxed focus:outline-none focus:border-tungsten"
                 />
 
-                {/* Real News Photo/Footage Picker (Auto-Credited) */}
+                {/* Optional Source Credit (Rendered only if filled) */}
+                <div>
+                  <label className="block text-[10.5px] font-medium text-[#8b92a1] mb-1">
+                    Source Credit (Optional — shown top-right when filled)
+                  </label>
+                  <input
+                    type="text"
+                    value={activeScene.mediaSourceCredit || ""}
+                    onChange={(e) =>
+                      updateScene(safeIdx, {
+                        mediaSourceCredit: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. Photo: Wikimedia Commons / PTI"
+                    className="w-full rounded-md bg-surface border border-white/[0.08] px-2.5 py-1.5 text-[11px] text-white placeholder:text-[#6b7280] focus:outline-none focus:border-tungsten"
+                  />
+                </div>
+
+                {/* Multi-Source Real Media Picker */}
                 <RealMediaPicker
                   open={realMediaOpen}
                   kind={activeSceneMediaKind}
@@ -1686,18 +2097,23 @@ export function DirectorWorkspace({
                       onClick={() => {
                         const promptText =
                           activeScenePromptWithDna || activeScene.headline;
-                        const extraDialogue =
-                          activeScene.sceneRole === "character_talking" &&
-                          activeScene.spokenLine
-                            ? `\nSpoken dialogue: "${activeScene.spokenLine}"`
-                            : "";
+                        const speaker =
+                          activeScene.speakerName ||
+                          (activeScene.characterIds?.[0]
+                            ? characters.find(
+                                (c) => c.id === activeScene.characterIds?.[0]
+                              )?.name
+                            : "");
+                        const extraDialogue = activeScene.spokenLine?.trim()
+                          ? `\nSpoken dialogue${speaker ? ` (${speaker})` : ""}: "${activeScene.spokenLine.trim()}"`
+                          : "";
                         void navigator.clipboard.writeText(
                           `${promptText}${extraDialogue}`
                         );
                         onCopyFeedback(
                           activeSceneMediaKind === "video"
-                            ? "Copied video / talking prompt for Google Flow / Veo."
-                            : "Copied photo prompt (with Character DNA)."
+                            ? "Copied video prompt + Spoken Dialogue for Google Flow / Veo."
+                            : "Copied photo prompt + Character DNA & Spoken Dialogue."
                         );
                       }}
                       className="px-2.5 py-2 rounded-md bg-surface border border-white/10 hover:border-tungsten/60 text-[11px] font-semibold text-white flex items-center justify-center gap-1 transition-colors"

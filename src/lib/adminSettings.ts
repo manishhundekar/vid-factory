@@ -7,12 +7,24 @@ import {
 } from "./geminiModels";
 
 export const VideoEngineEnum = z.enum(["hyperframes", "remotion"]);
-export const VoiceProfileEnum = z.enum(["hindi_kokoro", "kannada_indic"]);
+export const VoiceProfileEnum = z.enum([
+  "hindi_kokoro",
+  "english_kokoro",
+  "kannada_indic",
+]);
 export const KokoroHindiVoiceEnum = z.enum([
   "hf_alpha",
   "hf_beta",
   "hm_omega",
   "hm_psi",
+]);
+export const KokoroEnglishVoiceEnum = z.enum([
+  "af_heart",
+  "af_bella",
+  "am_adam",
+  "am_michael",
+  "bf_emma",
+  "bm_george",
 ]);
 export const KannadaEngineEnum = z.enum(["mms_tts_kan", "indic_parler_tts"]);
 export const ExecutionTargetEnum = z.enum([
@@ -60,6 +72,7 @@ export const AdminSettingsSchema = z.object({
   videoEngine: VideoEngineEnum.default("hyperframes"),
   voiceProfile: VoiceProfileEnum.default("hindi_kokoro"),
   kokoroHindiVoice: KokoroHindiVoiceEnum.default("hm_omega"),
+  kokoroEnglishVoice: KokoroEnglishVoiceEnum.default("am_adam"),
   kannadaEngine: KannadaEngineEnum.default("mms_tts_kan"),
   executionTarget: ExecutionTargetEnum.default("gh_actions"),
   textModel: ValidTextModel,

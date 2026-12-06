@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { XMLParser } from "fast-xml-parser";
 import { GoogleGenAI } from "@google/genai";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { CharacterProfile, VideoStylePreset } from "@/lib/creativeCatalog";
+import { AdminSettings } from "@/lib/adminSettings";
+import {
+  CharacterProfile,
+  injectCharacterDnaIntoPrompt,
+  ProductionMode,
+  VideoStylePreset,
+} from "@/lib/creativeCatalog";
 import {
   DEFAULT_FREE_TEXT_MODEL,
   DEFAULT_TEXT_MODEL,
@@ -228,10 +234,12 @@ export async function POST(req: Request) {
       trackKey,
       textModel: overrideModel,
       stylePreset,
+      productionMode,
       customArtDirection,
       characters,
       sceneCountHint,
       freeKeyOnlyMode,
+      voiceProfile: voiceProfileOverride,
     } = (await req.json()) as {
       topic: string;
       igYtContext?: string;
@@ -245,16 +253,30 @@ export async function POST(req: Request) {
       trackKey?: string;
       textModel?: string;
       stylePreset?: VideoStylePreset;
+      productionMode?: ProductionMode;
       customArtDirection?: string;
       characters?: CharacterProfile[];
       sceneCountHint?: "quick" | "auto" | "story";
       freeKeyOnlyMode?: boolean;
+      voiceProfile?: AdminSettings["voiceProfile"];
     };
 
     const [{ settings }, liveFacts] = await Promise.all([
       getAdminSettings(),
       fetchLiveTopicBriefing(topic),
     ]);
+
+    const effectiveVoiceProfile: AdminSettings["voiceProfile"] =
+      voiceProfileOverride === "hindi_kokoro" ||
+      voiceProfileOverride === "english_kokoro" ||
+      voiceProfileOverride === "kannada_indic"
+        ? voiceProfileOverride
+        : settings.voiceProfile;
+
+    const effectiveSettings: AdminSettings = {
+      ...settings,
+      voiceProfile: effectiveVoiceProfile,
+    };
 
     const enforceFree =
       typeof freeKeyOnlyMode === "boolean"
@@ -285,17 +307,28 @@ export async function POST(req: Request) {
     });
 
     const activeStyle = stylePreset || settings.defaultStylePreset || "cinema";
+    const assignedCast = Array.isArray(characters) ? characters : [];
+    const effectiveMode: ProductionMode =
+      productionMode ||
+      (assignedCast.length > 0
+        ? "character_film"
+        : activeStyle === "documentary"
+        ? "real_news"
+        : "cinematic_world");
+
     const prompt = buildDirectorSystemPrompt(
       topic,
       igYtContext ||
-        "High-retention vertical documentary & viral storytelling for Instagram Reels and YouTube Shorts",
-      settings,
+        "High-retention vertical cinema & documentary storytelling for Instagram Reels and YouTube Shorts",
+      effectiveSettings,
       {
         stylePreset: activeStyle,
+        productionMode: effectiveMode,
         customArtDirection,
-        characters,
+        characters: assignedCast,
         sceneCountHint,
-        liveFacts,
+        liveFacts: effectiveMode === "real_news" ? liveFacts : liveFacts.slice(0, 3),
+        voiceProfileOverride: effectiveVoiceProfile,
       }
     );
 
@@ -310,8 +343,12 @@ export async function POST(req: Request) {
     const generated = JSON.parse(rawText);
     const jobId = `reel_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    // Normalize generated scenes so every scene strictly demands EITHER "photo" OR "video"
-    // and carries a crisp realMediaQuery for fetching real editorial photos/footage.
+    const validCastIds = new Set(assignedCast.map((c) => c.id));
+
+    // Normalize generated scenes:
+    // 1. Strict single mediaKind ("photo" | "video")
+    // 2. Strict Character Consistency Lock (only valid pre-built cast IDs, DNA baked into prompts)
+    // 3. Clean Cinema overlayMode by default for cinematic short films
     const rawScenes = Array.isArray(generated?.scenes) ? generated.scenes : [];
     const normalizedScenes = rawScenes.map(
       (sc: Record<string, unknown>, idx: number) => {
@@ -338,7 +375,48 @@ export async function POST(req: Request) {
             ? "character_talking"
             : vt === "news_cutout"
             ? "real_footage"
+            : effectiveMode === "real_news"
+            ? "real_footage"
             : "cinematic_broll";
+
+        const rawOverlay = String(sc.overlayMode || "");
+        const inferredOverlay =
+          rawOverlay === "clean_cinema" ||
+          rawOverlay === "lower_third" ||
+          rawOverlay === "card"
+            ? rawOverlay
+            : vt === "stat_chart" || vt === "hook_card" || vt === "news_cutout"
+            ? "card"
+            : effectiveMode === "real_news"
+            ? "lower_third"
+            : "clean_cinema";
+
+        // Enforce pre-built character consistency
+        let matchedIds = Array.isArray(sc.characterIds)
+          ? (sc.characterIds as string[]).filter((id) => validCastIds.has(id))
+          : [];
+        if (
+          matchedIds.length === 0 &&
+          assignedCast.length > 0 &&
+          (inferredRole === "character_talking" ||
+            effectiveMode === "character_film")
+        ) {
+          matchedIds = [assignedCast[0].id];
+        }
+        const primaryChar =
+          matchedIds.length > 0
+            ? assignedCast.find((c) => c.id === matchedIds[0])
+            : undefined;
+
+        const rawImagen = typeof sc.imagenPrompt === "string" ? sc.imagenPrompt : "";
+        const rawFlow = typeof sc.flowPrompt === "string" ? sc.flowPrompt : "";
+
+        const lockedImagen = rawImagen
+          ? injectCharacterDnaIntoPrompt(rawImagen, matchedIds, assignedCast).slice(0, 1380)
+          : undefined;
+        const lockedFlow = rawFlow
+          ? injectCharacterDnaIntoPrompt(rawFlow, matchedIds, assignedCast).slice(0, 1380)
+          : undefined;
 
         const fallbackQuery = `${topic.split(/[—–|]/)[0].trim()} ${String(
           sc.headline || ""
@@ -353,6 +431,13 @@ export async function POST(req: Request) {
           id: String(sc.id || `scene_${idx + 1}`),
           mediaKind: inferredKind,
           sceneRole: inferredRole,
+          overlayMode: inferredOverlay,
+          characterIds: matchedIds,
+          speakerName:
+            primaryChar?.name ||
+            (typeof sc.speakerName === "string" ? sc.speakerName : undefined),
+          imagenPrompt: lockedImagen,
+          flowPrompt: lockedFlow,
           realMediaQuery: String(sc.realMediaQuery || fallbackQuery).slice(
             0,
             180
@@ -362,9 +447,11 @@ export async function POST(req: Request) {
     );
 
     const voiceLabel =
-      settings.voiceProfile === "hindi_kokoro"
-        ? `Hindi · Kokoro (${settings.kokoroHindiVoice})`
-        : `Kannada · ${settings.kannadaEngine}`;
+      effectiveVoiceProfile === "hindi_kokoro"
+        ? `Hindi · Kokoro (${effectiveSettings.kokoroHindiVoice})`
+        : effectiveVoiceProfile === "english_kokoro"
+        ? `English · Kokoro (${effectiveSettings.kokoroEnglishVoice})`
+        : `Kannada · ${effectiveSettings.kannadaEngine}`;
 
     const manifest = ReelManifestSchema.parse({
       ...generated,
@@ -372,8 +459,9 @@ export async function POST(req: Request) {
       jobId,
       createdAt: new Date().toISOString(),
       stylePreset: activeStyle,
+      productionMode: effectiveMode,
       customArtDirection: customArtDirection || undefined,
-      characters: characters && characters.length > 0 ? characters : undefined,
+      characters: assignedCast.length > 0 ? assignedCast : undefined,
       audio: {
         mode: audioMode || "synth_thriller_bed",
         targetBpm: targetBpm || 128,
@@ -382,7 +470,7 @@ export async function POST(req: Request) {
       },
       assetKeys: { imagenStills: {}, flowClips: {} },
       settings: {
-        ...settings,
+        ...effectiveSettings,
         textModel: modelUsed,
         freeKeyOnlyMode: enforceFree,
       },

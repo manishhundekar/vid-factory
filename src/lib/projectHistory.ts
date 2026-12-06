@@ -92,10 +92,16 @@ export function formatBytes(bytes: number): string {
 export function describeVoiceProfile(
   voiceProfile: string,
   kokoroVoice?: string,
-  kannadaEngine?: string
+  kannadaEngine?: string,
+  kokoroEnglishVoice?: string
 ): string {
   if (voiceProfile === "hindi_kokoro") {
     return kokoroVoice ? `Hindi · Kokoro (${kokoroVoice})` : "Hindi · Kokoro";
+  }
+  if (voiceProfile === "english_kokoro") {
+    return kokoroEnglishVoice
+      ? `English · Kokoro (${kokoroEnglishVoice})`
+      : "English · Kokoro";
   }
   if (voiceProfile === "kannada_indic") {
     return kannadaEngine

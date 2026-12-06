@@ -189,13 +189,13 @@ export function ProjectsHistoryView({
             type="button"
             onClick={() => onRefresh(true)}
             disabled={loading}
-            aria-label="Refresh projects and R2 storage"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-panel border border-white/15 hover:border-white/30 text-xs font-medium text-[#d1d5db] transition-colors disabled:opacity-50"
+            aria-label="Refresh and sync projects"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-panel border border-white/15 hover:border-tungsten/60 text-xs font-medium text-[#d1d5db] hover:text-white transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
             />
-            <span className="hidden sm:inline">Refresh</span>
+            <span>{loading ? "Syncing..." : "Refresh"}</span>
           </button>
           <button
             type="button"

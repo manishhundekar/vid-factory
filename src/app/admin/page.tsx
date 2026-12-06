@@ -564,8 +564,14 @@ export default function AdminPage() {
                 <label className="block text-xs font-medium text-[#a1a7b3] mb-2">
                   Voice &amp; Language Profile
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {(["hindi_kokoro", "kannada_indic"] as const).map((vp) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["hindi_kokoro", "Hindi", "Kokoro · 4 voices"],
+                      ["english_kokoro", "English", "Kokoro · 6 voices"],
+                      ["kannada_indic", "Kannada", "MMS / Indic"],
+                    ] as const
+                  ).map(([vp, label, desc]) => (
                     <button
                       key={vp}
                       type="button"
@@ -579,15 +585,9 @@ export default function AdminPage() {
                       }`}
                     >
                       <strong className="block text-xs font-semibold text-white">
-                        {vp === "hindi_kokoro"
-                          ? "Hindi (Kokoro)"
-                          : "Kannada (Indic)"}
+                        {label}
                       </strong>
-                      <span className="text-[11px] text-[#6b7280]">
-                        {vp === "hindi_kokoro"
-                          ? "Devanagari · 4 voices"
-                          : "MMS-TTS / AI4Bharat"}
-                      </span>
+                      <span className="text-[11px] text-[#6b7280]">{desc}</span>
                     </button>
                   ))}
                 </div>
@@ -620,6 +620,42 @@ export default function AdminPage() {
                     </option>
                     <option value="hf_beta">
                       hf_beta — Hindi Female (Expressive Beta)
+                    </option>
+                  </select>
+                </div>
+              ) : settings.voiceProfile === "english_kokoro" ? (
+                <div>
+                  <label className="block text-xs font-medium text-[#a1a7b3] mb-1.5">
+                    Kokoro English Voice Preset
+                  </label>
+                  <select
+                    value={settings.kokoroEnglishVoice || "am_adam"}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        kokoroEnglishVoice: e.target
+                          .value as AdminSettings["kokoroEnglishVoice"],
+                      })
+                    }
+                    className="w-full rounded-md bg-inputbg border border-white/15 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-tungsten"
+                  >
+                    <option value="am_adam">
+                      am_adam — US Male (Cinema Narrator)
+                    </option>
+                    <option value="am_michael">
+                      am_michael — US Male (Warm Documentary)
+                    </option>
+                    <option value="af_heart">
+                      af_heart — US Female (Expressive Storyteller)
+                    </option>
+                    <option value="af_bella">
+                      af_bella — US Female (Crisp Anchor)
+                    </option>
+                    <option value="bm_george">
+                      bm_george — UK Male (Film Trailer)
+                    </option>
+                    <option value="bf_emma">
+                      bf_emma — UK Female (Editorial)
                     </option>
                   </select>
                 </div>
