@@ -66,6 +66,7 @@ const LUT_PRESETS: Array<{
 export default function AdminPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [configured, setConfigured] = useState(true);
+  const [localMode, setLocalMode] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -75,6 +76,7 @@ export default function AdminPage() {
     DEFAULT_ADMIN_SETTINGS
   );
   const [r2Configured, setR2Configured] = useState(false);
+  const [localRenderEnabled, setLocalRenderEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
   const [textModels, setTextModels] =
@@ -118,6 +120,9 @@ export default function AdminPage() {
       const setData = await res.json();
       if (setData.settings) setSettings(setData.settings);
       setR2Configured(Boolean(setData.r2Configured));
+      if (typeof setData.localRenderEnabled === "boolean") {
+        setLocalRenderEnabled(setData.localRenderEnabled);
+      }
     }
     if (modRes.ok) {
       const modData = await modRes.json();
@@ -127,7 +132,10 @@ export default function AdminPage() {
     }
     if (charRes.ok) {
       const charData = await charRes.json();
-      if (charData.characters?.length && charData.persistedInR2) {
+      if (
+        charData.characters?.length &&
+        (charData.persistedInR2 || charData.persistedLocally)
+      ) {
         setCharacters(charData.characters);
       }
     }
@@ -139,6 +147,10 @@ export default function AdminPage() {
       .then((authData) => {
         setAuthed(Boolean(authData.authenticated));
         setConfigured(Boolean(authData.configured));
+        if (authData.localMode) {
+          setLocalMode(true);
+          setLocalRenderEnabled(true);
+        }
         if (authData.authenticated) {
           void loadAdminSettings();
         }
@@ -180,11 +192,15 @@ export default function AdminPage() {
       const data = await res.json();
       if (!res.ok) {
         setSaveMsg(`Error: ${data.error}`);
-      } else if (data.warning) {
-        setSaveMsg(data.warning);
       } else {
-        setSettings(data.settings);
-        setSaveMsg("Settings saved to Cloudflare R2.");
+        if (data.settings) setSettings(data.settings);
+        if (data.persistedLocally) {
+          setSaveMsg("Settings saved to local machine (.local-studio/).");
+        } else if (data.warning) {
+          setSaveMsg(data.warning);
+        } else {
+          setSaveMsg("Settings saved to Cloudflare R2.");
+        }
       }
     } finally {
       setSaving(false);
@@ -210,7 +226,7 @@ export default function AdminPage() {
         setCharMsg(
           d.persistedInR2
             ? "Character Bible synced to Cloudflare R2."
-            : "Character Bible saved locally."
+            : "Character Bible saved to local machine (.local-studio/)."
         );
       }
     } finally {
@@ -243,25 +259,16 @@ export default function AdminPage() {
   async function handleUploadCharacterRef(file: File, charId: string) {
     setCharMsg(`Uploading ${file.name}...`);
     try {
-      const res = await fetch("/api/upload-url", {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("jobId", charId);
+      formData.append("kind", "character_ref");
+      const res = await fetch("/api/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobId: charId,
-          filename: file.name,
-          contentType: file.type || "image/png",
-          kind: "character_ref",
-          fileSizeBytes: file.size,
-        }),
+        body: formData,
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload URL failed");
-      const putRes = await fetch(data.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type || "image/png" },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error("R2 direct upload failed");
+      if (!res.ok) throw new Error(data.error || "Reference upload failed");
       const next = characters.map((c) =>
         c.id === charId ? { ...c, refImageKey: data.key } : c
       );
@@ -331,14 +338,16 @@ export default function AdminPage() {
               {saving ? "Saving..." : "Save"}
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Sign Out"
-            className="p-2 rounded-md text-[#a1a7b3] hover:text-white hover:bg-surface transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          {!localMode && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Sign Out"
+              className="p-2 rounded-md text-[#a1a7b3] hover:text-white hover:bg-surface transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -376,11 +385,22 @@ export default function AdminPage() {
           </div>
         )}
 
-        {!r2Configured && (
-          <div className="rounded-md border border-tungsten/40 bg-tungsten/10 px-4 py-3 text-xs text-[#fde68a]">
-            Cloudflare R2 env vars are not set yet. Settings and characters will
-            save locally until R2 is connected.
+        {localRenderEnabled ? (
+          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            Local Machine Mode active — Settings, characters, media, and renders
+            are stored locally in{" "}
+            <span className="font-mono text-white">.local-studio/</span>.
+            Cloudflare R2 and passcode login are disabled; only{" "}
+            <span className="font-mono text-white">GEMINI_API_KEY</span> is
+            required.
           </div>
+        ) : (
+          !r2Configured && (
+            <div className="rounded-md border border-tungsten/40 bg-tungsten/10 px-4 py-3 text-xs text-[#fde68a]">
+              Cloudflare R2 env vars are not set yet. Settings and characters
+              will save locally until R2 is connected.
+            </div>
+          )
         )}
 
         {/* TAB 1: API, FREE TIER & ENGINE */}

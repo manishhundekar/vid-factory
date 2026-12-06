@@ -6,8 +6,12 @@ import {
   signSessionToken,
   verifySessionToken,
 } from "./authToken";
+import { isLocalRenderEnabled } from "./localRender";
 
 export function verifyPasscode(input?: string): { ok: boolean; reason?: string } {
+  if (isLocalRenderEnabled()) {
+    return { ok: true };
+  }
   if (!isAuthConfigured()) {
     return {
       ok: false,
@@ -31,6 +35,9 @@ export async function createAdminSessionCookie() {
 }
 
 export async function isAdminAuthenticated(): Promise<boolean> {
+  if (isLocalRenderEnabled()) {
+    return true;
+  }
   const store = await cookies();
   const cookie = store.get(SESSION_COOKIE_NAME);
   return verifySessionToken(cookie?.value);

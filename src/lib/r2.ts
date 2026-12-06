@@ -12,6 +12,7 @@ import {
   AdminSettingsSchema,
   DEFAULT_ADMIN_SETTINGS,
 } from "./adminSettings";
+import { isLocalRenderEnabled, readLocalJson } from "./localRender";
 
 const SETTINGS_KEY = "config/admin-settings.json";
 
@@ -110,6 +111,10 @@ export function formatBytesCompact(bytes: number): string {
 }
 
 export function isR2Configured(): boolean {
+  // In local machine mode (LOCAL_RENDER=true), strictly use local disk storage and never touch R2.
+  if (isLocalRenderEnabled()) {
+    return false;
+  }
   return Boolean(
     process.env.R2_ACCOUNT_ID &&
       process.env.R2_BUCKET &&
@@ -139,6 +144,17 @@ export async function getAdminSettings(): Promise<{
   persistedInR2: boolean;
 }> {
   if (!isR2Configured()) {
+    const localSaved = await readLocalJson<AdminSettings>(SETTINGS_KEY);
+    if (localSaved) {
+      try {
+        return {
+          settings: AdminSettingsSchema.parse(localSaved),
+          persistedInR2: false,
+        };
+      } catch {
+        // fallback to defaults if corrupt
+      }
+    }
     return { settings: DEFAULT_ADMIN_SETTINGS, persistedInR2: false };
   }
   try {

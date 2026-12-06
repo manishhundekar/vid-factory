@@ -7,6 +7,12 @@ import {
   normalizeModelId,
 } from "@/lib/geminiModels";
 import {
+  assertSafeJobId,
+  isLocalRenderEnabled,
+  sanitizeFilename,
+  writeLocalBuffer,
+} from "@/lib/localRender";
+import {
   assertR2WriteAllowed,
   getAdminSettings,
   isR2Configured,
@@ -40,6 +46,9 @@ export async function POST(req: Request) {
       provider?: "flow_manual_only" | "hf_free_worker" | "gemini_paid_api";
     };
 
+    const safeJobId = assertSafeJobId(jobId);
+    const safeSceneId = sanitizeFilename(sceneId || "scene_1", "scene_1");
+
     const { settings } = await getAdminSettings();
     const activeProvider = overrideProvider || settings.imageProvider;
     const directive = styleDirective?.trim() || settings.cinematic.realismDirective;
@@ -71,8 +80,8 @@ export async function POST(req: Request) {
             "x-worker-secret": process.env.HF_WORKER_SECRET || "",
           },
           body: JSON.stringify({
-            jobId,
-            sceneId,
+            jobId: safeJobId,
+            sceneId: safeSceneId,
             prompt: enrichedPrompt,
           }),
         }
@@ -99,13 +108,13 @@ export async function POST(req: Request) {
 
       const mimeType = hfData.mimeType || "image/png";
       const ext = mimeType.includes("jpeg") ? "jpg" : "png";
-      const r2Key = `jobs/${jobId}/imagen_${sceneId}.${ext}`;
+      const r2Key = `jobs/${safeJobId}/imagen_${safeSceneId}.${ext}`;
+      const imgBuffer = Buffer.from(hfData.imageBase64, "base64");
       if (isR2Configured()) {
-        await putBufferToR2(
-          r2Key,
-          Buffer.from(hfData.imageBase64, "base64"),
-          mimeType
-        );
+        await putBufferToR2(r2Key, imgBuffer, mimeType);
+      }
+      if (isLocalRenderEnabled() || !isR2Configured()) {
+        await writeLocalBuffer(r2Key, imgBuffer);
       }
 
       return NextResponse.json({
@@ -182,9 +191,13 @@ export async function POST(req: Request) {
     }
 
     const ext = mimeType.includes("jpeg") ? "jpg" : "png";
-    const r2Key = `jobs/${jobId}/imagen_${sceneId}.${ext}`;
+    const r2Key = `jobs/${safeJobId}/imagen_${safeSceneId}.${ext}`;
+    const imgBuffer = Buffer.from(b64, "base64");
     if (isR2Configured()) {
-      await putBufferToR2(r2Key, Buffer.from(b64, "base64"), mimeType);
+      await putBufferToR2(r2Key, imgBuffer, mimeType);
+    }
+    if (isLocalRenderEnabled() || !isR2Configured()) {
+      await writeLocalBuffer(r2Key, imgBuffer);
     }
 
     return NextResponse.json({

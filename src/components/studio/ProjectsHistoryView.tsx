@@ -35,6 +35,7 @@ interface ProjectsHistoryViewProps {
   projects: ProjectHistoryItem[];
   r2Usage: R2UsageClientSummary | null;
   r2Configured: boolean;
+  localRenderEnabled?: boolean;
   loading: boolean;
   activeJobId?: string;
   onRefresh: (forceRefresh?: boolean) => void;
@@ -65,6 +66,7 @@ export function ProjectsHistoryView({
   projects,
   r2Usage,
   r2Configured,
+  localRenderEnabled = false,
   loading,
   activeJobId,
   onRefresh,
@@ -159,6 +161,26 @@ export function ProjectsHistoryView({
     setExpandedProjectIds((prev) => ({ ...prev, [jobId]: !prev[jobId] }));
   }
 
+  const localStorageStats = useMemo(() => {
+    let totalBytes = 0;
+    let rendersBytes = 0;
+    let assetsBytes = 0;
+    let fileCount = 0;
+    for (const p of projects) {
+      totalBytes += p.cache.totalBytes || 0;
+      rendersBytes += p.cache.renderedMp4Bytes || 0;
+      assetsBytes +=
+        (p.cache.manifestBytes || 0) +
+        (p.cache.stillsBytes || 0) +
+        (p.cache.flowClipsBytes || 0) +
+        (p.cache.audioBytes || 0);
+      fileCount += p.cache.fileCount || 0;
+    }
+    return { totalBytes, rendersBytes, assetsBytes, fileCount };
+  }, [projects]);
+
+  const isPureLocalMode = localRenderEnabled && !r2Configured;
+
   const percentUsed = r2Usage?.percentUsed ?? 0;
   const guardStatus = r2Usage?.guardStatus ?? "healthy";
 
@@ -236,163 +258,249 @@ export function ProjectsHistoryView({
         </section>
       )}
 
-      {/* Compact, Expandable R2 Free-Tier Guardrail Bar */}
-      <section className="rounded-lg bg-panel border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 text-xs min-w-0">
-            <HardDrive className="w-4 h-4 text-tungsten shrink-0" />
-            <span className="font-semibold text-white whitespace-nowrap">
-              R2 Free Tier
-            </span>
-            <span className="text-white/20">·</span>
-            {!r2Configured ? (
-              <span className="text-[#9ca3af] truncate">
-                Local cache mode (R2 not configured)
+      {/* Storage Bar: Local Machine Storage when LOCAL_RENDER=true, or R2 Free-Tier Guardrail */}
+      {isPureLocalMode ? (
+        <section className="rounded-lg bg-panel border border-emerald-500/20 p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-semibold text-white whitespace-nowrap">
+                Local Machine Storage
               </span>
-            ) : guardStatus === "blocked" ? (
-              <span className="inline-flex items-center gap-1 text-red-400 font-medium truncate">
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                Uploads paused at 9.0 GB limit
+              <span className="text-white/20">·</span>
+              <span className="text-emerald-300/90 truncate">
+                Saving projects, media &amp; renders in{" "}
+                <span className="font-mono">.local-studio/</span> (R2 &amp; passcode off)
               </span>
-            ) : guardStatus === "warning" ? (
-              <span className="inline-flex items-center gap-1 text-tungsten font-medium truncate">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                Approaching 10 GB cap
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-3">
+              <span className="font-mono tabular-nums text-xs font-semibold text-white">
+                {formatBytes(localStorageStats.totalBytes)} used
               </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-400 truncate">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                Safe under 10 GB free cap
-              </span>
-            )}
+              <button
+                type="button"
+                onClick={() => setShowStorageDetails((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#9ca3af] hover:text-white transition-colors whitespace-nowrap"
+              >
+                {showStorageDetails ? "Hide" : "Manage"}
+                {showStorageDetails ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3">
-            <span className="font-mono tabular-nums text-xs font-semibold text-white">
-              {r2Configured && r2Usage
-                ? `${formatBytes(r2Usage.totalBytes)} / 10 GB (${percentUsed.toFixed(1)}%)`
-                : "0 B / 10 GB"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowStorageDetails((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11.5px] text-[#9ca3af] hover:text-white transition-colors whitespace-nowrap"
-            >
-              {showStorageDetails ? "Hide" : "Manage"}
-              {showStorageDetails ? (
-                <ChevronUp className="w-3.5 h-3.5" />
+          {showStorageDetails && (
+            <div className="pt-2.5 border-t border-white/[0.06] space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">Rendered MP4s</div>
+                  <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
+                    {formatBytes(localStorageStats.rendersBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">
+                    Reusable Assets
+                  </div>
+                  <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
+                    {formatBytes(localStorageStats.assetsBytes)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">Local Files</div>
+                  <div className="font-mono tabular-nums font-semibold text-emerald-400 mt-0.5">
+                    {localStorageStats.fileCount} files
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8b92a1]">
+                <span>
+                  Running purely on your machine with{" "}
+                  <strong className="text-white font-mono">GEMINI_API_KEY</strong>{" "}
+                  only. No Cloudflare R2 bucket or GitHub Actions required.
+                </span>
+                <button
+                  type="button"
+                  disabled={busyActionId !== null || counts.ready <= 5}
+                  onClick={() =>
+                    void runAction("prune_oldest", () => onPruneOldestMp4s(5))
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-tungsten/60 text-[11.5px] font-medium text-[#d1d5db] disabled:opacity-40"
+                >
+                  {busyActionId === "prune_oldest" ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Scissors className="w-3 h-3 text-tungsten" />
+                  )}
+                  Prune Old MP4s (Keep 5)
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="rounded-lg bg-panel border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <HardDrive className="w-4 h-4 text-tungsten shrink-0" />
+              <span className="font-semibold text-white whitespace-nowrap">
+                R2 Free Tier
+              </span>
+              <span className="text-white/20">·</span>
+              {!r2Configured ? (
+                <span className="text-[#9ca3af] truncate">
+                  Local cache mode (R2 not configured)
+                </span>
+              ) : guardStatus === "blocked" ? (
+                <span className="inline-flex items-center gap-1 text-red-400 font-medium truncate">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  Uploads paused at 9.0 GB limit
+                </span>
+              ) : guardStatus === "warning" ? (
+                <span className="inline-flex items-center gap-1 text-tungsten font-medium truncate">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  Approaching 10 GB cap
+                </span>
               ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 text-emerald-400 truncate">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  Safe under 10 GB free cap
+                </span>
               )}
-            </button>
-          </div>
-        </div>
-
-        {/* Thin Guardrail Bar */}
-        <div className="relative h-2 w-full rounded bg-canvas overflow-hidden border border-white/[0.06]">
-          <div
-            className={`h-full transition-all duration-300 ${barColor}`}
-            style={{
-              width: `${Math.max(
-                percentUsed > 0 ? 1 : 0,
-                Math.min(100, percentUsed)
-              )}%`,
-            }}
-          />
-          <div
-            className="absolute top-0 bottom-0 w-px bg-tungsten/80"
-            style={{ left: "75%" }}
-            title="75% Warning (7.5 GB)"
-          />
-          <div
-            className="absolute top-0 bottom-0 w-px bg-red-500"
-            style={{ left: "90%" }}
-            title="90% Hard Upload Stop (9.0 GB)"
-          />
-        </div>
-
-        {showStorageDetails && (
-          <div className="pt-2.5 border-t border-white/[0.06] space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div>
-                <div className="text-[11px] text-[#8b92a1]">Rendered MP4s</div>
-                <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
-                  {formatBytes(r2Usage?.breakdown.rendersBytes || 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#8b92a1]">
-                  Reusable Assets
-                </div>
-                <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
-                  {formatBytes(r2Usage?.breakdown.jobsAssetsBytes || 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#8b92a1]">Trends Cache</div>
-                <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
-                  {formatBytes(r2Usage?.breakdown.cacheBytes || 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#8b92a1]">
-                  Headroom to Auto-Stop
-                </div>
-                <div className="font-mono tabular-nums font-semibold text-emerald-400 mt-0.5">
-                  {formatBytes(r2Usage?.remainingBeforeGuardBytes || 0)}
-                </div>
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8b92a1]">
-              <span>
-                Hard write guardrail stops uploads/renders at{" "}
-                <strong className="text-white font-mono">9.0 GB</strong> to keep
-                a 1 GB safety buffer under R2&apos;s 10 GB free tier.
+            <div className="flex items-center justify-between sm:justify-end gap-3">
+              <span className="font-mono tabular-nums text-xs font-semibold text-white">
+                {r2Configured && r2Usage
+                  ? `${formatBytes(r2Usage.totalBytes)} / 10 GB (${percentUsed.toFixed(1)}%)`
+                  : "0 B / 10 GB"}
               </span>
-              {r2Configured && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={
-                      busyActionId !== null ||
-                      (r2Usage?.cacheObjectCount ?? 0) === 0
-                    }
-                    onClick={() =>
-                      void runAction("clear_cache", onClearTrendsCache)
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-white/25 text-[11.5px] font-medium text-[#d1d5db] disabled:opacity-40"
-                  >
-                    {busyActionId === "clear_cache" ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Database className="w-3 h-3" />
-                    )}
-                    Clear Cache
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyActionId !== null || counts.ready <= 5}
-                    onClick={() =>
-                      void runAction("prune_oldest", () =>
-                        onPruneOldestMp4s(5)
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-tungsten/60 text-[11.5px] font-medium text-[#d1d5db] disabled:opacity-40"
-                  >
-                    {busyActionId === "prune_oldest" ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Scissors className="w-3 h-3 text-tungsten" />
-                    )}
-                    Prune Old MP4s (Keep 5)
-                  </button>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowStorageDetails((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[#9ca3af] hover:text-white transition-colors whitespace-nowrap"
+              >
+                {showStorageDetails ? "Hide" : "Manage"}
+                {showStorageDetails ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
-        )}
-      </section>
+
+          {/* Thin Guardrail Bar */}
+          <div className="relative h-2 w-full rounded bg-canvas overflow-hidden border border-white/[0.06]">
+            <div
+              className={`h-full transition-all duration-300 ${barColor}`}
+              style={{
+                width: `${Math.max(
+                  percentUsed > 0 ? 1 : 0,
+                  Math.min(100, percentUsed)
+                )}%`,
+              }}
+            />
+            <div
+              className="absolute top-0 bottom-0 w-px bg-tungsten/80"
+              style={{ left: "75%" }}
+              title="75% Warning (7.5 GB)"
+            />
+            <div
+              className="absolute top-0 bottom-0 w-px bg-red-500"
+              style={{ left: "90%" }}
+              title="90% Hard Upload Stop (9.0 GB)"
+            />
+          </div>
+
+          {showStorageDetails && (
+            <div className="pt-2.5 border-t border-white/[0.06] space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">Rendered MP4s</div>
+                  <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
+                    {formatBytes(r2Usage?.breakdown.rendersBytes || 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">
+                    Reusable Assets
+                  </div>
+                  <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
+                    {formatBytes(r2Usage?.breakdown.jobsAssetsBytes || 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">Trends Cache</div>
+                  <div className="font-mono tabular-nums font-semibold text-white mt-0.5">
+                    {formatBytes(r2Usage?.breakdown.cacheBytes || 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-[#8b92a1]">
+                    Headroom to Auto-Stop
+                  </div>
+                  <div className="font-mono tabular-nums font-semibold text-emerald-400 mt-0.5">
+                    {formatBytes(r2Usage?.remainingBeforeGuardBytes || 0)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8b92a1]">
+                <span>
+                  Hard write guardrail stops uploads/renders at{" "}
+                  <strong className="text-white font-mono">9.0 GB</strong> to keep
+                  a 1 GB safety buffer under R2&apos;s 10 GB free tier.
+                </span>
+                {r2Configured && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={
+                        busyActionId !== null ||
+                        (r2Usage?.cacheObjectCount ?? 0) === 0
+                      }
+                      onClick={() =>
+                        void runAction("clear_cache", onClearTrendsCache)
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-white/25 text-[11.5px] font-medium text-[#d1d5db] disabled:opacity-40"
+                    >
+                      {busyActionId === "clear_cache" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Database className="w-3 h-3" />
+                      )}
+                      Clear Cache
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyActionId !== null || counts.ready <= 5}
+                      onClick={() =>
+                        void runAction("prune_oldest", () =>
+                          onPruneOldestMp4s(5)
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-surface border border-white/10 hover:border-tungsten/60 text-[11.5px] font-medium text-[#d1d5db] disabled:opacity-40"
+                    >
+                      {busyActionId === "prune_oldest" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Scissors className="w-3 h-3 text-tungsten" />
+                      )}
+                      Prune Old MP4s (Keep 5)
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Filter & Search Bar (Mobile-First) */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
@@ -648,7 +756,8 @@ export function ProjectsHistoryView({
                       )}
 
                       {project.cache.renderedMp4Cached &&
-                        project.cache.storageSource === "r2" && (
+                        (project.cache.storageSource === "r2" ||
+                          localRenderEnabled) && (
                           <button
                             type="button"
                             disabled={isRowBusy}

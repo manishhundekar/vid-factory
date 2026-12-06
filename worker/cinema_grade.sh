@@ -71,6 +71,7 @@ ready_payload = {
     "message": "Cinematic Reel Ready!",
 }
 
+r2_keys = ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 if local_render:
     renders_dir = local_dir / "renders"
     renders_dir.mkdir(parents=True, exist_ok=True)
@@ -80,9 +81,7 @@ if local_render:
     status_path.parent.mkdir(parents=True, exist_ok=True)
     status_path.write_text(json.dumps(ready_payload), encoding="utf-8")
     print(f"Saved local render to {renders_dir / f'{job_id}.mp4'}")
-
-r2_keys = ("R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
-if all(os.environ.get(k, "").strip() for k in r2_keys):
+elif all(os.environ.get(k, "").strip() for k in r2_keys):
     import boto3
 
     r2 = boto3.client(
@@ -100,6 +99,6 @@ if all(os.environ.get(k, "").strip() for k in r2_keys):
         ContentType="application/json",
     )
     print(f"Uploaded renders/{job_id}.mp4 to R2")
-elif not local_render:
+else:
     raise RuntimeError("R2 credentials are missing and LOCAL_RENDER is not enabled.")
 PY

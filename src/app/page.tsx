@@ -46,6 +46,7 @@ type StudioView = "projects" | "discovery" | "director";
 export default function StudioPage() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [authConfigured, setAuthConfigured] = useState(true);
+  const [localMode, setLocalMode] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -611,7 +612,7 @@ export default function StudioPage() {
     }
     if (cRes.ok) {
       const cd = await cRes.json();
-      if (cd.characters?.length && cd.persistedInR2) {
+      if (cd.characters?.length && (cd.persistedInR2 || cd.persistedLocally)) {
         setCharacters(cd.characters);
       }
     }
@@ -626,6 +627,10 @@ export default function StudioPage() {
       .then((d) => {
         setAuthed(Boolean(d.authenticated));
         setAuthConfigured(Boolean(d.configured));
+        if (d.localMode) {
+          setLocalMode(true);
+          setLocalRenderEnabled(true);
+        }
         if (d.authenticated) {
           void bootstrapAuthedSession();
         }
@@ -983,7 +988,11 @@ export default function StudioPage() {
       };
       setManifest(nextManifest);
       void saveManifestDraftToR2(nextManifest);
-      showToast(`Saved ${sceneId} visual to R2.`);
+      showToast(
+        localRenderEnabled
+          ? `Saved ${sceneId} visual locally.`
+          : `Saved ${sceneId} visual to R2.`
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Image generation error"
@@ -1494,14 +1503,16 @@ export default function StudioPage() {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Sign Out"
-            className="p-1.5 rounded-md text-[#8b92a1] hover:text-white hover:bg-surface transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          {!localMode && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Sign Out"
+              className="p-1.5 rounded-md text-[#8b92a1] hover:text-white hover:bg-surface transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -1532,6 +1543,7 @@ export default function StudioPage() {
             projects={allProjects}
             r2Usage={r2Usage}
             r2Configured={r2Configured}
+            localRenderEnabled={localRenderEnabled}
             loading={loadingProjects}
             activeJobId={manifest?.jobId}
             onRefresh={(force) => void loadProjectsHistory(force, true)}

@@ -6,6 +6,7 @@ import {
   CharacterProfileSchema,
   DEFAULT_CHARACTERS,
 } from "@/lib/creativeCatalog";
+import { readLocalJson, writeLocalJson } from "@/lib/localRender";
 import { getJsonFromR2, isR2Configured, putJsonToR2 } from "@/lib/r2";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +24,17 @@ export async function GET() {
   }
 
   if (!isR2Configured()) {
+    const localSaved = await readLocalJson<CharacterProfile[]>(CHARACTERS_KEY);
+    const parsed = localSaved ? CharacterListSchema.safeParse(localSaved) : null;
+    const characters =
+      parsed && parsed.success && parsed.data.length > 0
+        ? parsed.data
+        : DEFAULT_CHARACTERS;
     return NextResponse.json(
       {
-        characters: DEFAULT_CHARACTERS,
+        characters,
         persistedInR2: false,
+        persistedLocally: Boolean(parsed && parsed.success),
       },
       { headers: { "Cache-Control": "private, no-store" } }
     );
@@ -43,6 +51,7 @@ export async function GET() {
     {
       characters,
       persistedInR2: Boolean(parsed && parsed.success),
+      persistedLocally: false,
     },
     { headers: { "Cache-Control": "private, no-store" } }
   );
@@ -62,11 +71,11 @@ export async function PUT(req: Request) {
     const characters = CharacterListSchema.parse(body.characters ?? body);
 
     if (!isR2Configured()) {
+      await writeLocalJson(CHARACTERS_KEY, characters);
       return NextResponse.json({
         characters,
         persistedInR2: false,
-        warning:
-          "Cloudflare R2 not configured yet; characters saved in local workspace.",
+        persistedLocally: true,
       });
     }
 
@@ -74,6 +83,7 @@ export async function PUT(req: Request) {
     return NextResponse.json({
       characters,
       persistedInR2: true,
+      persistedLocally: false,
     });
   } catch (err) {
     const msg =

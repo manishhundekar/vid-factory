@@ -10,6 +10,7 @@ import {
   listLocalJobIds,
   localFileExists,
   readLocalJson,
+  resolveLocalStudioPath,
   writeLocalJson,
 } from "@/lib/localRender";
 import {
@@ -80,14 +81,70 @@ async function hydrateLocalProjectItem(jobId: string): Promise<ProjectHistoryIte
   ]);
 
   let mp4Bytes = 0;
+  let manifestBytes = 0;
+  let stillsBytes = 0;
+  let flowClipsBytes = 0;
+  let audioBytes = 0;
+  let otherJobBytes = 0;
+  let fileCount = 0;
+
   if (hasMp4) {
     try {
       const st = await fsp.stat(keyToLocalPath(`renders/${jobId}.mp4`));
       mp4Bytes = st.size;
+      fileCount += 1;
     } catch {
       // ignore
     }
   }
+
+  try {
+    const jobDir = resolveLocalStudioPath("jobs", jobId);
+    const entries = await fsp.readdir(jobDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      try {
+        const st = await fsp.stat(resolveLocalStudioPath("jobs", jobId, entry.name));
+        fileCount += 1;
+        const lower = entry.name.toLowerCase();
+        if (lower === "manifest.json") {
+          manifestBytes += st.size;
+        } else if (
+          lower.startsWith("imagen_") ||
+          lower.startsWith("still_") ||
+          lower.endsWith(".png") ||
+          lower.endsWith(".jpg") ||
+          lower.endsWith(".jpeg") ||
+          lower.endsWith(".webp")
+        ) {
+          stillsBytes += st.size;
+        } else if (
+          lower.startsWith("flow_") ||
+          lower.endsWith(".mp4") ||
+          lower.endsWith(".mov") ||
+          lower.endsWith(".webm")
+        ) {
+          flowClipsBytes += st.size;
+        } else if (
+          lower.startsWith("audio_") ||
+          lower.endsWith(".mp3") ||
+          lower.endsWith(".wav") ||
+          lower.endsWith(".m4a")
+        ) {
+          audioBytes += st.size;
+        } else {
+          otherJobBytes += st.size;
+        }
+      } catch {
+        // ignore unreadable entry
+      }
+    }
+  } catch {
+    // job dir may not exist if only render exists
+  }
+
+  const totalBytes =
+    mp4Bytes + manifestBytes + stillsBytes + flowClipsBytes + audioBytes + otherJobBytes;
 
   const downloadUrl = hasMp4 ? `/api/video/${encodeURIComponent(jobId)}` : null;
   const rawStage = statusObj?.stage;
@@ -159,20 +216,20 @@ async function hydrateLocalProjectItem(jobId: string): Promise<ProjectHistoryIte
     },
     cache: {
       manifestCached: Boolean(manifest),
-      manifestBytes: 0,
+      manifestBytes,
       stillsCachedCount: stillsCount,
       stillsNeededCount: manifest?.scenes.length ?? 0,
-      stillsBytes: 0,
+      stillsBytes,
       flowClipsCachedCount: flowCount,
-      flowClipsBytes: 0,
+      flowClipsBytes,
       audioMode: manifest?.audio?.mode || "synth_thriller_bed",
       customAudioCached: Boolean(manifest?.audio?.trackKey),
-      audioBytes: 0,
+      audioBytes,
       renderedMp4Cached: hasMp4,
       renderedMp4Bytes: mp4Bytes,
       charactersCount: manifest?.characters?.length || 0,
-      totalBytes: mp4Bytes,
-      fileCount: stillsCount + flowCount + (hasMp4 ? 1 : 0) + (manifest ? 1 : 0),
+      totalBytes,
+      fileCount,
       storageSource: "local",
     },
   };
@@ -578,6 +635,18 @@ export async function DELETE(req: Request) {
         const toPrune = withMp4.slice(body.keepLatest);
         for (const proj of toPrune) {
           const res = await deleteProjectFromR2(proj.jobId, { keepDraft: true });
+          deletedCount += res.deletedCount;
+          freedBytes += res.freedBytes;
+        }
+      } else {
+        const localIds = await listLocalJobIds();
+        const hydrated = await Promise.all(localIds.map(hydrateLocalProjectItem));
+        const withMp4 = hydrated
+          .filter((p) => p.cache.renderedMp4Cached)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        const toPrune = withMp4.slice(body.keepLatest);
+        for (const proj of toPrune) {
+          const res = await deleteLocalJob(proj.jobId, { keepDraft: true });
           deletedCount += res.deletedCount;
           freedBytes += res.freedBytes;
         }

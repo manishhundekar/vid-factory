@@ -6,7 +6,6 @@ import shutil
 import urllib.request
 from pathlib import Path
 
-import boto3
 import librosa
 import numpy as np
 import soundfile as sf
@@ -31,7 +30,9 @@ R2_ENV_KEYS = [
     "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY",
 ]
-R2_CONFIGURED = all(os.environ.get(k, "").strip() for k in R2_ENV_KEYS)
+R2_CONFIGURED = (not LOCAL_RENDER) and all(
+    os.environ.get(k, "").strip() for k in R2_ENV_KEYS
+)
 
 REQUIRED_ENV = ["JOB_ID", "MANIFEST_KEY"]
 if not LOCAL_RENDER:
@@ -45,20 +46,20 @@ if missing:
         + ". Set LOCAL_RENDER=true for local machine rendering, or configure R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY."
     )
 
-BUCKET = os.environ.get("R2_BUCKET", "").strip()
+BUCKET = "" if LOCAL_RENDER else os.environ.get("R2_BUCKET", "").strip()
 JOB_ID = os.environ["JOB_ID"].strip()
 MANIFEST_KEY = os.environ["MANIFEST_KEY"].strip()
 
-r2 = (
-    boto3.client(
+r2 = None
+if R2_CONFIGURED:
+    import boto3
+
+    r2 = boto3.client(
         "s3",
         endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
         aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
     )
-    if R2_CONFIGURED
-    else None
-)
 
 
 def _safe_local_path(key: str) -> Path:
